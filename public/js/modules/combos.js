@@ -1485,6 +1485,9 @@ window.loadCampaigns = async function() {
             <div style="display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.4rem;">
               ${combosPillsHtml}
             </div>
+            <div style="margin-top:0.35rem;">
+              <button type="button" class="btn btn-outline" style="padding:0.2rem 0.5rem;font-size:0.7rem;" onclick="if(window.openEditComboModal){const cb=cachedCombos.find(x=>x.id==='${(combosList[0]||{}).id}'); if(cb) window.openEditComboModal(cb);}">✏️ Editar combo</button>
+            </div>
             <div style="font-size: 0.72rem; color: #64748b; line-height: 1.35;">
               ${c.description || 'Despacho institucional conforme al cronograma programado.'}
             </div>
