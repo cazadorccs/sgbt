@@ -98,6 +98,11 @@ app.get(/^\/entregas(\/.*)?$/, (req, res) => {
   res.sendFile(path.join(__dirname, '../public/entregas/index.html'));
 });
 
+// Ruta para el Puesto de Operador de Despacho (/operador)
+app.get(/^\/operador(\/.*)?$/, (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/operador.html'));
+});
+
 // Ruta para la Estación Dedicada de Supervisión y Despacho Manual por Laptop (/supervisor)
 app.get(/^\/supervisor(\/.*)?$/, (req, res) => {
   res.sendFile(path.join(__dirname, '../public/supervisor/index.html'));

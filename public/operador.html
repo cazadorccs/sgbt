@@ -987,6 +987,23 @@
         }
         show('infoTrabajador');
         mostrarAlerta('msgExito', `Funcionario localizado: ${res.worker.full_name}`, 'success');
+
+        // Botón captura huella
+        let fpBtn = $('btnFpOperador');
+        if (!fpBtn) {
+          fpBtn = document.createElement('button');
+          fpBtn.id = 'btnFpOperador';
+          fpBtn.className = 'btn btn-outline';
+          fpBtn.style.cssText = 'font-size:0.75rem;padding:0.3rem 0.65rem;color:#0284c7;border-color:#bae6fd;background:#f0f9ff;display:inline-flex;align-items:center;gap:0.25rem;margin-top:0.5rem;';
+          fpBtn.innerHTML = '🖐️ Capturar Huella';
+          fpBtn.addEventListener('click', async () => {
+            try {
+              const r = await apiRequest(`${API_BASE}/api/v1/fingerprint/enroll`, { method:'POST', body: JSON.stringify({ worker_id: currentWorker.id }) });
+              mostrarAlerta('msgExito', r.success ? 'Huella registrada' : 'Error', r.success ? 'success':'error');
+            } catch(e) { mostrarAlerta('msgErrorDespacho', e.message); }
+          });
+          $('btnAprobarContainer').appendChild(fpBtn);
+        }
       } catch (err) {
         console.warn('[BUSQUEDA ONLINE FALLO, USANDO LOCAL]', err.message);
         // Fallback transparente a base de datos local
