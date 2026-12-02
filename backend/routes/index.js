@@ -19,6 +19,7 @@ const ministerialAuditRoutes = require('./ministerial_audit.routes');
 const deliveriesReportRoutes = require('./deliveries_report.routes');
 const simulationRoutes = require('./simulation.routes');
 const operadorRoutes = require('./operador.routes');
+const fingerprintRoutes = require('./fingerprint.routes');
 
 router.use('/', systemRoutes);
 router.use('/', authRoutes);
@@ -35,5 +36,6 @@ router.use('/', ministerialAuditRoutes);
 router.use('/', deliveriesReportRoutes);
 router.use('/', simulationRoutes);
 router.use('/', operadorRoutes);
+router.use('/', fingerprintRoutes);
 
 module.exports = router;

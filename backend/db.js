@@ -235,6 +235,19 @@ function initializeDatabase() {
       last_used_at TEXT
     );
 
+    -- 3b. PLANTILLAS HUELLAS DACTILARES (ZK4500)
+    CREATE TABLE IF NOT EXISTS fingerprint_templates (
+      id TEXT PRIMARY KEY,
+      worker_id TEXT NOT NULL REFERENCES workers(id) ON DELETE CASCADE,
+      template_base64 TEXT NOT NULL,
+      finger_index INTEGER NOT NULL DEFAULT 1,
+      quality_score INTEGER DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'active',
+      enrolled_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      last_used_at TEXT,
+      UNIQUE(worker_id, finger_index)
+    );
+
     -- 4. TARJETAS FÍSICAS NFC / RFID
     CREATE TABLE IF NOT EXISTS nfc_cards (
       id TEXT PRIMARY KEY,

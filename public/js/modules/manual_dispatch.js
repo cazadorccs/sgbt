@@ -688,6 +688,23 @@ window.ManualDispatch = (function() {
         btnDeliver.style.opacity = '1';
       }
     }
+
+    // Botón de captura de huella (alternativa biométrica)
+    let btnFp = document.getElementById('btnFingerprintEnroll');
+    if (!btnFp && secAction) {
+      btnFp = document.createElement('button');
+      btnFp.id = 'btnFingerprintEnroll';
+      btnFp.className = 'btn btn-outline';
+      btnFp.style.cssText = 'font-size:0.75rem;padding:0.3rem 0.65rem;color:#0284c7;border-color:#bae6fd;background:#f0f9ff;display:inline-flex;align-items:center;gap:0.25rem;';
+      btnFp.innerHTML = '🖐️ Capturar Huella';
+      btnFp.addEventListener('click', async () => {
+        try {
+          const res = await API.post('/api/v1/fingerprint/enroll', { worker_id: worker.id });
+          Toast.success(res.success ? 'Huella registrada' : 'Error al registrar');
+        } catch (e) { Toast.error(e.message); }
+      });
+      secAction.appendChild(btnFp);
+    }
   }
 
   // Renderizar desglose de combos en 2 columnas
