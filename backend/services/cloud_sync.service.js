@@ -7,6 +7,45 @@
 const crypto = require('crypto');
 const { supabase, isSupabaseConfigured } = require('../supabase');
 
+const campaignColumnSupport = new Map();
+
+function enqueueDeliveryRetry(records, cause) {
+  if (!Array.isArray(records) || records.length === 0) return;
+  try {
+    const { enqueueEvent } = require('./outbox.service');
+    let queued = 0;
+    for (const record of records) {
+      if (!record.id) continue;
+      const result = enqueueEvent('DELIVERY_RECORDED', 'delivery', record.id, record);
+      if (result?.success) queued++;
+    }
+    console.warn(`[CLOUD PERSIST] ${queued} entrega(s) encolada(s) para reintento durable: ${cause}`);
+  } catch (error) {
+    console.error('[CLOUD PERSIST] No se pudieron encolar entregas para reintento.', error.message);
+  }
+}
+
+async function hasCampaignIdColumn(tableName) {
+  if (campaignColumnSupport.has(tableName)) return campaignColumnSupport.get(tableName);
+  try {
+    const { error } = await supabase.from(tableName).select('campaign_id').limit(0);
+    if (!error) {
+      campaignColumnSupport.set(tableName, true);
+      return true;
+    }
+    if (/campaign_id|schema cache|column/i.test(error.message || '')) {
+      campaignColumnSupport.set(tableName, false);
+      console.warn(`[CLOUD SCHEMA] ${tableName}.campaign_id no está disponible; se conserva compatibilidad por fechas.`);
+      return false;
+    }
+    console.warn(`[CLOUD SCHEMA CHECK WARN] ${tableName}: ${error.message}`);
+    return false;
+  } catch (error) {
+    console.warn(`[CLOUD SCHEMA CHECK WARN] ${tableName}: ${error.message}`);
+    return false;
+  }
+}
+
 // Estado interno del Circuit Breaker para Supabase
 const circuitBreaker = {
   failures: 0,
@@ -143,17 +182,22 @@ async function persistDeliveries(deliveries) {
   if (!isSupabaseConfigured() || !supabase) return false;
   if (!Array.isArray(deliveries) || deliveries.length === 0) return true;
 
+  let recordsForRetry = [];
   try {
+    const [entitlementHasCampaignId, deliveryHasCampaignId] = await Promise.all([
+      hasCampaignIdColumn('daily_entitlements'),
+      hasCampaignIdColumn('deliveries')
+    ]);
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
 
     // 1. Resolver los entitlement_id reales en Supabase para evitar conflictos de UUID
-    const entIdsToMarkClaimed = [];
+    const entitlementsToMarkClaimed = new Map();
     for (const d of deliveries) {
       try {
         let resolvedEntId = d.entitlement_id;
-        const { data: existingEnt } = await supabase
+      const { data: existingEnt } = await supabase
           .from('daily_entitlements')
-          .select('id')
+          .select(entitlementHasCampaignId ? 'id,campaign_id' : 'id')
           .eq('worker_id', d.worker_id)
           .eq('valid_date', d.valid_date || today)
           .eq('combo_id', d.combo_id || DEFAULT_COMBO_ID)
@@ -163,16 +207,20 @@ async function persistDeliveries(deliveries) {
           resolvedEntId = existingEnt.id;
         } else {
           const newEntId = d.entitlement_id || crypto.randomUUID();
+          const newEntitlement = {
+            id: newEntId,
+            worker_id: d.worker_id,
+            combo_id: d.combo_id || DEFAULT_COMBO_ID,
+            valid_date: d.valid_date || today,
+            shift: 'jornada_continua',
+            status: 'pending'
+          };
+          if (entitlementHasCampaignId && d.campaign_id) {
+            newEntitlement.campaign_id = d.campaign_id;
+          }
           const { data: createdEnt } = await supabase
             .from('daily_entitlements')
-            .upsert([{
-              id: newEntId,
-              worker_id: d.worker_id,
-              combo_id: d.combo_id || DEFAULT_COMBO_ID,
-              valid_date: d.valid_date || today,
-              shift: 'jornada_continua',
-              status: 'pending'
-            }], { onConflict: 'worker_id,valid_date,shift,combo_id' })
+            .upsert([newEntitlement], { onConflict: 'worker_id,valid_date,shift,combo_id' })
             .select('id')
             .maybeSingle();
           if (createdEnt && createdEnt.id) {
@@ -180,7 +228,7 @@ async function persistDeliveries(deliveries) {
           }
         }
         d.entitlement_id = resolvedEntId;
-        entIdsToMarkClaimed.push(resolvedEntId);
+        entitlementsToMarkClaimed.set(resolvedEntId, d.campaign_id || null);
       } catch (entErr) {
         console.warn('[CLOUD PERSIST] Advertencia al preparar entitlement:', entErr.message);
       }
@@ -208,6 +256,11 @@ async function persistDeliveries(deliveries) {
         mappedMethod = 'passkey_qr';
       } else if (d.verification_method === 'passkey_nfc' || d.verification_method === 'nfc_card') {
         mappedMethod = 'nfc_card';
+      } else if (
+        d.verification_method === 'fingerprint_zk4500'
+        && process.env.SUPABASE_FINGERPRINT_ENUM_ENABLED === 'true'
+      ) {
+        mappedMethod = 'fingerprint_zk4500';
       } else {
         mappedMethod = 'supervisor_override';
       }
@@ -217,7 +270,7 @@ async function persistDeliveries(deliveries) {
         ? d.distribution_point_id
         : DEFAULT_DISTRIBUTION_POINT_ID;
 
-      return {
+      const record = {
         id: deliveryId,
         entitlement_id: d.entitlement_id,
         worker_id: d.worker_id,
@@ -230,18 +283,38 @@ async function persistDeliveries(deliveries) {
         is_offline_sync: Boolean(d.is_offline_sync),
         delivered_at: d.delivered_at || new Date().toISOString()
       };
+      if (deliveryHasCampaignId && d.campaign_id) {
+        record.campaign_id = d.campaign_id;
+      }
+      return record;
     });
+    recordsForRetry = deliveryRecords;
 
     const { error: delError } = await supabase.from('deliveries').upsert(deliveryRecords, { onConflict: 'id' });
     if (delError) {
       console.warn('[CLOUD PERSIST] Advertencia al persistir entregas en Supabase:', delError.message);
+      enqueueDeliveryRetry(deliveryRecords, delError.message);
       return false;
     }
 
     // 3. Solo DESPUÉS de confirmar inserción en deliveries, marcar entitlements como 'claimed'
-    if (entIdsToMarkClaimed.length > 0) {
+    if (entitlementsToMarkClaimed.size > 0) {
       try {
-        await supabase.from('daily_entitlements').update({ status: 'claimed' }).in('id', entIdsToMarkClaimed);
+        const byCampaign = new Map();
+        for (const [entitlementId, campaignId] of entitlementsToMarkClaimed) {
+          const groupKey = campaignId || '';
+          if (!byCampaign.has(groupKey)) byCampaign.set(groupKey, []);
+          byCampaign.get(groupKey).push(entitlementId);
+        }
+        for (const [campaignId, entitlementIds] of byCampaign) {
+          const update = { status: 'claimed' };
+          if (entitlementHasCampaignId && campaignId) update.campaign_id = campaignId;
+          const { error } = await supabase
+            .from('daily_entitlements')
+            .update(update)
+            .in('id', entitlementIds);
+          if (error) throw error;
+        }
       } catch (markErr) {
         console.warn('[CLOUD PERSIST] Advertencia al marcar entitlements claimed:', markErr.message);
       }
@@ -251,6 +324,7 @@ async function persistDeliveries(deliveries) {
     return true;
   } catch (err) {
     console.warn('[CLOUD PERSIST ERROR] Fallo al persistir entregas:', err.message);
+    enqueueDeliveryRetry(recordsForRetry, err.message);
     return false;
   }
 }

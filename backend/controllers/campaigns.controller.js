@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const { db } = require('../db');
 const { supabase } = require('../supabase');
 const { cache } = require('../services/cache.service');
+const { hydrateCampaignsIntoLocalDb } = require('../services/campaign_sync.service');
+const { getCampaignPeriodMetrics } = require('../services/campaign_metrics.service');
 
 const SYNC_CAMPAIGNS_STORE_UUID = 'c0000000-ca11-4000-8000-000000000001';
 
@@ -38,47 +40,16 @@ async function syncCampaignsFromCloud() {
     let parsed;
     try { parsed = JSON.parse(data.description); } catch (e) { return; }
     if (parsed && Array.isArray(parsed.campaigns)) {
-      // Reconciliar eliminaciones remotas hacia la base de datos local
-      const remoteCampIds = new Set(parsed.campaigns.map(c => c.id));
-      const localCamps = db.prepare('SELECT id FROM delivery_campaigns').all();
-      for (const loc of localCamps) {
-        if (!remoteCampIds.has(loc.id)) {
-          try {
-            db.prepare("DELETE FROM daily_entitlements WHERE campaign_id = ? AND status = 'pending'").run(loc.id);
-            db.prepare("UPDATE daily_entitlements SET campaign_id = NULL WHERE campaign_id = ?").run(loc.id);
-            db.prepare("UPDATE deliveries SET campaign_id = NULL WHERE campaign_id = ?").run(loc.id);
-            db.prepare("DELETE FROM campaign_combos WHERE campaign_id = ?").run(loc.id);
-            db.prepare("DELETE FROM system_notifications WHERE campaign_id = ?").run(loc.id);
-            db.prepare("DELETE FROM delivery_campaigns WHERE id = ?").run(loc.id);
-          } catch (e) {}
-        }
+      const hydration = hydrateCampaignsIntoLocalDb(db, parsed);
+      if (hydration.skippedComboLinks > 0) {
+        console.warn(
+          `[SUPABASE CLOUD HYDRATE] ${hydration.skippedComboLinks} vínculos de combos omitidos por referencias locales inexistentes.`
+        );
       }
-
-      const insertCamp = db.prepare(`
-        INSERT INTO delivery_campaigns (id, name, description, start_date, end_date, combo_id, target_group, distribution_point_id, status, notification_sent, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          name = excluded.name,
-          description = excluded.description,
-          start_date = excluded.start_date,
-          end_date = excluded.end_date,
-          combo_id = excluded.combo_id,
-          target_group = excluded.target_group,
-          distribution_point_id = excluded.distribution_point_id,
-          status = excluded.status,
-          notification_sent = excluded.notification_sent
-      `);
-      for (const c of parsed.campaigns) {
-        try {
-          insertCamp.run(c.id, c.name, c.description || '', c.start_date, c.end_date, c.combo_id, c.target_group || 'all', c.distribution_point_id, c.status || 'programada', c.notification_sent || 0, c.created_at || new Date().toISOString());
-        } catch (e) {}
-      }
-      if (Array.isArray(parsed.campaign_combos)) {
-        for (const cc of parsed.campaign_combos) {
-          try {
-            db.prepare(`INSERT OR IGNORE INTO campaign_combos (campaign_id, combo_id, distribution_point_id) VALUES (?, ?, ?)`).run(cc.campaign_id, cc.combo_id, cc.distribution_point_id || null);
-          } catch (e) {}
-        }
+      if (hydration.errors.length > 0) {
+        console.warn(
+          `[SUPABASE CLOUD HYDRATE] ${hydration.errors.length} jornadas no pudieron hidratarse.`
+        );
       }
 
       // Regla de Exclusividad: Garantizar que exista como máximo 1 sola jornada activa tras hidratar
@@ -187,7 +158,7 @@ const updateDistributionPoint = async (req, res) => {
 const getCampaigns = async (req, res) => {
   try {
     const { status, type } = req.query;
-    const cacheKey = `campaigns:list:${status || 'all'}:${type || 'all'}`;
+    const cacheKey = `campaigns:list:v2:${status || 'all'}:${type || 'all'}`;
 
     const enriched = await cache.wrap(cacheKey, 60, async () => {
       await syncCampaignsFromCloud();
@@ -212,8 +183,6 @@ const getCampaigns = async (req, res) => {
     query += ` ORDER BY c.start_date DESC, c.created_at DESC`;
 
     const campaigns = db.prepare(query).all(...params);
-    const todayStr = new Date().toISOString().split('T')[0];
-
     return campaigns.map(camp => {
       // Combos vinculados a esta jornada (multi-combo con su punto/sede respectivo)
       let campCombos = [];
@@ -261,57 +230,32 @@ const getCampaigns = async (req, res) => {
 
       const totalEligible = db.prepare(`SELECT COUNT(*) as count FROM workers WHERE ${workerCondition}`).get().count;
 
-      const effectiveEndDate = ((camp.status === 'en_curso' || camp.status === 'suspendida') && camp.end_date < todayStr)
-        ? todayStr
-        : camp.end_date;
-
-      const entitlements = db.prepare(`
-        SELECT 
-          COUNT(DISTINCT worker_id) as total_entitlements,
-          COUNT(DISTINCT CASE WHEN status = 'claimed' THEN worker_id END) as claimed_count,
-          COUNT(DISTINCT CASE WHEN status = 'pending' THEN worker_id END) as pending_count,
-          COUNT(*) as total_entitlement_rows,
-          COUNT(CASE WHEN status = 'claimed' THEN 1 END) as total_claimed_rows
-        FROM daily_entitlements
-        WHERE campaign_id = ?
-           OR (combo_id = ? AND valid_date >= ? AND valid_date <= ?)
-      `).get(camp.id, camp.combo_id || '', camp.start_date, effectiveEndDate);
-
-      const deliveryStats = db.prepare(`
-        SELECT 
-          COUNT(DISTINCT d.worker_id) as delivered_workers,
-          COUNT(*) as total_deliveries
-        FROM deliveries d
-        LEFT JOIN daily_entitlements de ON d.entitlement_id = de.id
-        WHERE d.campaign_id = ? 
-           OR (de.combo_id = ? AND de.valid_date >= ? AND de.valid_date <= ?)
-      `).get(camp.id, camp.combo_id || '', camp.start_date, effectiveEndDate);
+      const { entitlements, deliveryStats } = getCampaignPeriodMetrics(
+        db,
+        camp,
+        campCombos.map(combo => combo.id)
+      );
 
       const rawAssigned = entitlements ? (entitlements.total_entitlements || 0) : 0;
-      const assignedCount = rawAssigned > 0 ? rawAssigned : totalEligible;
+      const hasCampaignComboScope = campCombos.length > 0 || Boolean(camp.combo_id);
+      const assignedCount = hasCampaignComboScope && rawAssigned > 0
+        ? rawAssigned
+        : totalEligible;
 
       let claimedCount = Math.max(
         entitlements ? (entitlements.claimed_count || 0) : 0,
         deliveryStats ? (deliveryStats.delivered_workers || 0) : 0
       );
 
-      // Si la campaña está finalizada, asegurar concordancia con asistencia total
-      if (camp.status === 'finalizada' && claimedCount === 0 && assignedCount > 0) {
-        claimedCount = assignedCount;
-      }
-
       const pendingCount = Math.max(0, assignedCount - claimedCount);
 
       // Métricas consolidadas de combos y descuento automático en tiempo real
       const combosCount = campCombos.length > 0 ? campCombos.length : 1;
       const totalCombosProgramados = assignedCount * combosCount;
-      const totalCombosDelivered = (deliveryStats && deliveryStats.total_deliveries > 0)
-        ? deliveryStats.total_deliveries
-        : (claimedCount * combosCount);
+      const totalCombosDelivered = deliveryStats ? (deliveryStats.total_deliveries || 0) : 0;
       const totalCombosRemaining = Math.max(0, totalCombosProgramados - totalCombosDelivered);
 
-      const weightPerWorker = campCombos.reduce((acc, c) => acc + (Number(c.weight_kg) || 12.0), 0);
-      const totalWeightKg = Math.round(claimedCount * weightPerWorker);
+      const totalWeightKg = Math.round(Number(deliveryStats?.total_weight_kg) || 0);
       const totalWeightTons = Number((totalWeightKg / 1000).toFixed(2));
 
       // Enriquecer cada combo con su saldo programado, entregado y restante en vivo
@@ -322,13 +266,10 @@ const getCampaigns = async (req, res) => {
             SELECT COUNT(*) as count
             FROM deliveries d
             JOIN daily_entitlements de ON d.entitlement_id = de.id
-            WHERE (d.campaign_id = ? OR de.campaign_id = ?) AND de.combo_id = ?
-          `).get(camp.id, camp.id, c.id)?.count || 0;
+            WHERE de.combo_id = ?
+              AND date(d.delivered_at, '-4 hours') BETWEEN date(?) AND date(?)
+          `).get(c.id, camp.start_date, camp.end_date)?.count || 0;
         } catch (e) {}
-
-        if (camp.status === 'finalizada' && comboDelivered === 0) {
-          comboDelivered = assignedCount;
-        }
 
         const comboProgrammed = assignedCount;
         const comboRemaining = Math.max(0, comboProgrammed - comboDelivered);
@@ -1096,8 +1037,19 @@ const getCampaignActa = (req, res) => {
 const deleteCampaign = async (req, res) => {
   const { id } = req.params;
   const { key, pin, password, admin_key, reason } = req.body || {};
-  const providedKey = String(admin_key || key || pin || password || req.query.key || '').trim();
-  const configuredSecret = (process.env.ADMIN_ACCESS_SECRET || process.env.SYSTEM_RESET_SECRET || '0578').trim();
+  const providedKey = String(admin_key || key || pin || password || '').trim();
+  const configuredSecret = String(
+    process.env.ADMIN_ACCESS_SECRET
+    || (process.env.NODE_ENV !== 'production' ? '0578' : '')
+  ).trim();
+
+  if (!configuredSecret) {
+    return res.status(503).json({
+      success: false,
+      error: 'ADMIN_ACCESS_SECRET no está configurado.',
+      code: 'ADMIN_SECRET_NOT_CONFIGURED'
+    });
+  }
 
   // Blindaje Zero-Trust: Eliminar bypasses de contraseñas estáticas hardcodeadas
   const isKeyValid = Boolean(providedKey && configuredSecret && providedKey === configuredSecret);

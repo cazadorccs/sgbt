@@ -3,6 +3,7 @@
 
 const crypto = require('crypto');
 const { db, secureEnclaveSimulator } = require('../db');
+const { maskIdentifier } = require('../services/audit_redaction.service');
 const {
   generateNonce,
   generateMagicLinkToken,
@@ -18,6 +19,21 @@ const {
   hashPassword,
   verifyPassword
 } = require('../crypto-utils');
+
+const configuredAdminAccessSecret = String(process.env.ADMIN_ACCESS_SECRET || '').trim();
+if (
+  process.env.NODE_ENV === 'production'
+  && (
+    !configuredAdminAccessSecret
+    || configuredAdminAccessSecret === '0578'
+    || /replace_with|example|placeholder/i.test(configuredAdminAccessSecret)
+  )
+) {
+  throw new Error('ADMIN_ACCESS_SECRET must be explicitly configured with a non-default value in production.');
+}
+if (process.env.NODE_ENV === 'production' && configuredAdminAccessSecret.length < 16) {
+  console.warn('[DEVSECOPS] ADMIN_ACCESS_SECRET tiene menos de 16 caracteres; considere rotarlo por un secreto de mayor entropía.');
+}
 
 // Servicios de dominio modularizados
 const { notifyDeliveryStream, deliveryStream } = require('../services/sse.service');
@@ -79,7 +95,7 @@ const login = async (req, res) => {
   // 0.1. Verificación de bloqueo de cuenta por fuerza bruta (Account Lockout)
   const lockout = checkAccountLockout(document_id, clientIp);
   if (lockout.locked) {
-    console.warn(`[SECURITY LOCKOUT] Acceso bloqueado para "${document_id}" desde IP: ${clientIp}`);
+    console.warn(`[SECURITY LOCKOUT] Acceso bloqueado para "${maskIdentifier(document_id)}" desde IP: ${clientIp}`);
     return res.status(429).json({
       error: lockout.message,
       code: 'ACCOUNT_LOCKED',
@@ -94,7 +110,7 @@ const login = async (req, res) => {
   console.log(`\n================================================================`);
   console.log(`🔑 [AUTH LOGIN ATTEMPT]`);
   console.log(`   Hora        : ${new Date().toLocaleTimeString()} (${new Date().toISOString()})`);
-  console.log(`   Doc Entrada : "${document_id}"`);
+  console.log(`   Doc Entrada : "${maskIdentifier(document_id)}"`);
   console.log(`   Tipo        : ${isEmail ? 'Correo Electrónico' : 'Cédula de Identidad'}`);
   console.log(`   Modo Admin  : ${Boolean(require_admin || is_admin_login)}`);
   console.log(`   IP Origen   : ${clientIp}`);
@@ -273,7 +289,7 @@ const login = async (req, res) => {
       recordFailedLogin(cleanDoc, clientIp);
       console.warn(`❌ [AUTH LOGIN FAILED]`);
       console.warn(`   Motivo    : Identificador no registrado en nómina institucional`);
-      console.warn(`   Documento : "${cleanDoc}"`);
+      console.warn(`   Documento : "${maskIdentifier(cleanDoc)}"`);
       console.warn(`   Latencia  : ${Date.now() - startTime}ms`);
       console.log(`================================================================\n`);
       return res.status(404).json({
@@ -372,14 +388,14 @@ const login = async (req, res) => {
   // Validación explícita de Acceso de Administración del Sistema (solo si el usuario ingresó por el módulo de administración)
   if (isExplicitAdminLogin) {
     if (!isPrivilegedUser) {
-      console.warn(`[SECURITY ALERT] Intento de acceso administrativo denegado para usuario sin privilegios (Rol: ${worker.role}) para: ${cleanDoc}`);
+      console.warn(`[SECURITY ALERT] Intento de acceso administrativo denegado para usuario sin privilegios (Rol: ${worker.role}) para: ${maskIdentifier(cleanDoc)}`);
       return res.status(403).json({
         error: 'Acceso denegado: El usuario no cuenta con privilegios administrativos en el sistema.'
       });
     }
 
     const providedSecret = (admin_secret || req.body.password || '').trim();
-    const configuredAdminSecret = (process.env.ADMIN_ACCESS_SECRET || process.env.SYSTEM_RESET_SECRET || '0578').trim();
+    const configuredAdminSecret = String(process.env.ADMIN_ACCESS_SECRET || '').trim();
 
     // 1. Identificar si el funcionario posee credencial administrativa personalizada
     const hasCustomAdminPin = Boolean(worker.admin_pin_hash && worker.admin_pin_hash.trim());
@@ -396,21 +412,24 @@ const login = async (req, res) => {
     if (!isPinMatch) {
       if (hasCustomAdminPin && (providedSecret === '0578' || providedSecret === configuredAdminSecret)) {
         recordFailedLogin(cleanDoc, clientIp);
-        console.warn(`[SECURITY ALERT] Intento de acceso denegado con PIN por defecto (0578) revocado para: ${cleanDoc}`);
+        console.warn(`[SECURITY ALERT] Intento de acceso denegado con PIN por defecto revocado para: ${maskIdentifier(cleanDoc)}`);
         return res.status(401).json({
           error: 'El PIN de acceso por defecto (0578) ha sido revocado e inutilizado de forma permanente tras la personalización de su contraseña administrativa. Ingrese con su clave autorizada.'
         });
       }
 
       // Si y solo si aún NO posee PIN administrativo personalizado en lo absoluto, se permite el PIN de inicialización:
-      if (!hasCustomAdminPin && (providedSecret === configuredAdminSecret || providedSecret === '0578')) {
+      if (!hasCustomAdminPin && (
+        (configuredAdminSecret && providedSecret === configuredAdminSecret)
+        || (process.env.NODE_ENV !== 'production' && providedSecret === '0578')
+      )) {
         isPinMatch = true;
       }
     }
 
     if (!isPinMatch) {
       recordFailedLogin(cleanDoc, clientIp);
-      console.warn(`[SECURITY ALERT] Credencial de acceso administrativo incorrecta para: ${cleanDoc}.`);
+      console.warn(`[SECURITY ALERT] Credencial de acceso administrativo incorrecta para: ${maskIdentifier(cleanDoc)}.`);
       return res.status(401).json({ 
         error: 'Clave o PIN de seguridad administrativa incorrecto. Ingrese su credencial autorizada.' 
       });
@@ -424,7 +443,7 @@ const login = async (req, res) => {
     // Blindaje Trail of Bits: Si está en 'precargado' o carece de credencial activa (passkey o contraseña), requiere formalización obligatoria
     const hasRegisteredCredential = Boolean(passkey) || Boolean(worker.password_hash && worker.password_hash.trim());
     if ((enrollmentStatus === 'precargado' || !hasRegisteredCredential) && !isSimMode) {
-      console.log(`ℹ️ [AUTH] Beneficiario ${worker.document_id} requiere formalización obligatoria de clave institucional.`);
+      console.log(`ℹ️ [AUTH] Beneficiario ${maskIdentifier(worker.document_id)} requiere formalización obligatoria de clave institucional.`);
       return res.json({
         success: false,
         requires_enrollment: true,
@@ -469,7 +488,7 @@ const login = async (req, res) => {
         const isValid = verifyPassword(password, worker.password_hash);
         if (!isValid) {
           recordFailedLogin(cleanDoc, clientIp);
-          console.warn(`[AUTH] Contraseña incorrecta para beneficiario registrado: ${worker.document_id}`);
+          console.warn(`[AUTH] Contraseña incorrecta para beneficiario registrado: ${maskIdentifier(worker.document_id)}`);
           return res.status(401).json({
             success: false,
             error: 'Contraseña de beneficiario incorrecta. Verifique sus datos o contacte a RRHH.'
@@ -518,7 +537,7 @@ const login = async (req, res) => {
         `).get(worker.id, today, deviceId);
 
         if (lockedElsewhere) {
-          console.warn(`[DEVICE LOCK REJECT] Beneficiario ${worker.document_id} tiene entrega activa en otro teléfono (${lockedElsewhere.device_id})`);
+          console.warn(`[DEVICE LOCK REJECT] Beneficiario ${maskIdentifier(worker.document_id)} tiene entrega activa en otro teléfono.`);
           return res.status(423).json({
             success: false,
             code: 'WORKER_LOCKED_OTHER_DEVICE',
@@ -623,8 +642,8 @@ const login = async (req, res) => {
     const elapsed = Date.now() - startTime;
 
     console.log(`✅ [AUTH LOGIN SUCCESS]`);
-    console.log(`   Funcionario : ${worker.full_name}`);
-    console.log(`   Cédula      : ${worker.document_id}`);
+    console.log(`   Funcionario : [REDACTED]`);
+    console.log(`   Cédula      : [REDACTED]`);
     console.log(`   Rol Sesión  : ${sessionRole} [Alcance: ${sessionScope}]`);
     console.log(`   Tipo        : ${worker.worker_type}`);
     console.log(`   Departamento: ${worker.department_name || 'N/A'}`);
@@ -920,7 +939,7 @@ const enrollBeneficiary = async (req, res) => {
             console.warn(`[SUPABASE ENROLL SYNC WARNING ${idx}]`, resItem.value.error.message);
           }
         });
-        console.log(`[SUPABASE SYNC] ✅ Fotografía y credencial de formalización persistidos en Supabase Cloud para ${worker.document_id}`);
+          console.log(`[SUPABASE SYNC] Fotografía y credencial persistidas para ${maskIdentifier(worker.document_id)}`);
       }
     } catch (sbEx) {
       console.warn('[SUPABASE ENROLL SYNC EXCEPTION]', sbEx.message);
@@ -996,7 +1015,7 @@ const enrollBeneficiary = async (req, res) => {
 
     setSessionCookie(res, sessionToken, req, 12 * 3600 * 1000);
 
-    console.log(`✅ [BENEFICIARY FORMALIZED] Cédula ${worker.document_id} (${worker.full_name}) formalizada con éxito.`);
+    console.log(`✅ [BENEFICIARY FORMALIZED] Cédula ${maskIdentifier(worker.document_id)} formalizada con éxito.`);
 
     res.json({
       success: true,
@@ -1543,6 +1562,7 @@ const verifyQr = async (req, res) => {
           id: d.id,
           entitlement_id: d.entitlement_id,
           worker_id: wid,
+          campaign_id: campId,
           distribution_point_id: finalPointId,
           delivered_by_user_id: finalOperatorId,
           verification_method: methodUsed,
@@ -1555,7 +1575,7 @@ const verifyQr = async (req, res) => {
         console.warn('[VERIFY CLAIM CLOUD PERSIST WARN]', cloudErr.message);
       }
 
-      console.log(`⚡ [ATOMIC DISPATCH VERIFY] Retiro Totalizado completado para ${worker ? worker.full_name : wid} (${deliveredCombos.length} combos en 1 transacción SQL)`);
+      console.log(`⚡ [ATOMIC DISPATCH VERIFY] Retiro totalizado para trabajador ${String(wid).slice(0, 8)}… (${deliveredCombos.length} combos).`);
 
       const totalToastMsg = `🎉 ¡RETIRO ÚNICO TOTALIZADO APROBADO! Se despacharon todos sus combos asignados (${deliveredCombos.length} de ${deliveredCombos.length}).`;
 
@@ -1649,6 +1669,7 @@ const verifyQr = async (req, res) => {
         id: deliveryId,
         entitlement_id: targetEnt.id,
         worker_id: wid,
+        campaign_id: campId,
         distribution_point_id: finalPointId,
         delivered_by_user_id: finalOperatorId,
         verification_method: methodUsed,
@@ -1829,6 +1850,7 @@ const contingencyOverride = async (req, res) => {
           id: result.delivery_id,
           entitlement_id: result.entitlement_id,
           worker_id: result.worker?.id,
+          campaign_id: result.campaign_id,
           distribution_point_id: distribution_point_id || '5b0f10e3-7eac-4872-bf96-74ecd359be7e',
           delivered_by_user_id: supervisor_id || null,
           verification_method: 'supervisor_override',
@@ -2527,7 +2549,7 @@ const requestPasswordRecovery = async (req, res) => {
     const isPhoneMatch = phoneDigits && phoneDigits.length >= 7 && workerPhone && workerPhone.endsWith(phoneDigits.slice(-7));
 
     if (!isEmailMatch && !isPhoneMatch) {
-      console.warn(`[RECOVERY FAIL] Validación fallida para ${cleanDoc}: input '${cleanInput}' no coincide con registro.`);
+      console.warn(`[RECOVERY FAIL] Validación fallida para ${maskIdentifier(cleanDoc)}; no coincide con registro.`);
       return res.status(400).json({ 
         error: 'El correo institucional o teléfono no coincide con los datos registrados en el expediente de nómina. Contacte a Gestión Humana.' 
       });
@@ -2627,13 +2649,13 @@ const confirmPasswordRecovery = async (req, res) => {
           aaguid: 'beneficiary_formalization',
           enrolled_at: new Date().toISOString()
         }, { onConflict: 'credential_id' });
-        console.log(`[SUPABASE SYNC] ✅ Contraseña recuperada sincronizada en Supabase Cloud para ${worker.document_id}`);
+    console.log(`[SUPABASE SYNC] Contraseña recuperada sincronizada para ${maskIdentifier(worker.document_id)}`);
       }
     } catch (sbErr) {
       console.warn('[SUPABASE SYNC RECOVERY PWD ERROR]', sbErr.message);
     }
 
-    console.log(`[PASSWORD RECOVERED] Funcionario ${worker.document_id} restableció exitosamente su contraseña.`);
+    console.log(`[PASSWORD RECOVERED] Funcionario ${maskIdentifier(worker.document_id)} restableció exitosamente su contraseña.`);
 
     return res.json({
       success: true,

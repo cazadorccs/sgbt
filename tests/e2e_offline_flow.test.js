@@ -150,9 +150,9 @@ async function runTestSuite() {
     assert.ok(res.rawBody.includes('SwaggerUIBundle'), 'Debe cargar SwaggerUIBundle');
   });
 
-  // 6. Idempotency Key Engine: First Call (MISS-IDEMPOTENT)
+  // 6. Idempotency Keys must never bypass authentication
   const testIdempotencyKey = 'e2e-idemp-' + Date.now();
-  await test('Mecanismo de Idempotencia: Primera Llamada (MISS-IDEMPOTENT)', async () => {
+  await test('Mecanismo de Idempotencia: una solicitud anónima no se cachea ni autoriza', async () => {
     const res = await httpRequest({
       hostname: 'localhost',
       port: 3000,
@@ -162,16 +162,15 @@ async function runTestSuite() {
         'Content-Type': 'application/json',
         'Idempotency-Key': testIdempotencyKey
       }
-    }, { enabled: true });
+      }, { enabled: true });
 
-    // La ruta exige auth admin pero el middleware de idempotencia inyecta X-Cache-Lookup
-    assert.ok(res.headers['x-cache-lookup'], 'Debe retornar cabecera X-Cache-Lookup');
-    assert.strictEqual(res.headers['x-cache-lookup'], 'MISS-IDEMPOTENT');
-    assert.strictEqual(res.headers['x-idempotency-key'], testIdempotencyKey);
+    assert.strictEqual(res.statusCode, 401, 'La clave de idempotencia no debe omitir la autenticación');
+    assert.strictEqual(res.headers['x-cache-lookup'], undefined);
+    assert.strictEqual(res.headers['x-idempotency-key'], undefined);
   });
 
-  // 7. Idempotency Key Engine: Direct Cache Storage & HIT-IDEMPOTENT verification
-  await test('Mecanismo de Idempotencia: Verificación de Replay Cacheado (HIT-IDEMPOTENT)', async () => {
+  // 7. A legacy/global cache key must not replay a response to an anonymous caller.
+  await test('Mecanismo de Idempotencia: una respuesta cacheada no se revela sin autenticación', async () => {
     const { db } = require('../backend/db');
     const cachedKey = 'cached-test-key-' + Date.now();
     const mockPayload = { success: true, message: 'Despacho simulado idempotente', dispatch_id: 999 };
@@ -190,11 +189,11 @@ async function runTestSuite() {
         'Content-Type': 'application/json',
         'Idempotency-Key': cachedKey
       }
-    }, { dummy: true });
+      }, { dummy: true });
 
-    assert.strictEqual(res.statusCode, 201, 'Debe devolver el status code cacheado (201)');
-    assert.strictEqual(res.headers['x-cache-lookup'], 'HIT-IDEMPOTENT', 'Debe marcar HIT-IDEMPOTENT');
-    assert.strictEqual(res.body.dispatch_id, 999, 'Debe devolver el payload exacto cacheado');
+    assert.strictEqual(res.statusCode, 401, 'Debe ejecutar autenticación antes de cualquier replay');
+    assert.strictEqual(res.headers['x-cache-lookup'], undefined);
+    assert.notStrictEqual(res.body.dispatch_id, 999);
   });
 
   // 8. RFC 7807 Problem Details

@@ -3,6 +3,13 @@ const { db, readyPromise, secureEnclaveSimulator } = require('./db');
 const { generateP256KeyPair } = require('./crypto-utils');
 const crypto = require('crypto');
 
+if (
+  process.env.NODE_ENV !== 'test'
+  && process.env.ALLOW_TEST_USER_FIX !== 'true'
+) {
+  throw new Error('fix_test_users.js está limitado a pruebas. Use NODE_ENV=test o ALLOW_TEST_USER_FIX=true explícitamente.');
+}
+
 readyPromise.then(() => {
   console.log('[FIX] Sincronizando estado óptimo de usuarios de prueba...');
 

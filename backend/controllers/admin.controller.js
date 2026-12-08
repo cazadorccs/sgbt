@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { db } = require('../db');
 const { generateOfficialActaHtml } = require('../services/audit.service');
 const { hashPassword, generateMagicLinkToken } = require('../crypto-utils');
+const { maskIdentifier } = require('../services/audit_redaction.service');
 const { cache } = require('../services/cache.service');
 const { dbRouter } = require('../services/db_router.service');
 
@@ -701,18 +702,7 @@ const getCombos = async (req, res) => {
               r.id !== 'c0000000-ca11-4000-8000-000000000002' &&
               !String(r.name || '').startsWith('__SYSTEM_')
             );
-            const remoteIds = new Set(remoteCombos.map(r => r.id));
-            const localCombos = db.prepare("SELECT id FROM combos WHERE name NOT LIKE '__SYSTEM_%'").all();
-            for (const loc of localCombos) {
-              if (!remoteIds.has(loc.id)) {
-                try { 
-                  db.prepare('DELETE FROM daily_entitlements WHERE combo_id = ?').run(loc.id);
-                  db.prepare('DELETE FROM delivery_campaigns WHERE combo_id = ?').run(loc.id);
-                  db.prepare('DELETE FROM combos WHERE id = ?').run(loc.id); 
-                } catch (e) {}
-              }
-            }
-
+            // Hydrate only; a partial catalog response must not erase local combo or delivery history.
             for (const c of remoteCombos) {
               try {
                 db.prepare(`
@@ -876,54 +866,21 @@ const createCombo = async (req, res) => {
 const deleteCombo = async (req, res) => {
   const { id } = req.params;
   try {
-    // 1. Sincronización en cascada en Supabase Cloud (eliminar entregas, entitlements y combo)
+    const combo = db.prepare('SELECT id FROM combos WHERE id = ?').get(id);
+    if (!combo) return res.status(404).json({ error: 'Combo no encontrado.' });
+
+    // Los combos con historial son inmutables: retirar del catálogo es un soft-delete.
+    db.prepare('UPDATE combos SET is_active = 0 WHERE id = ?').run(id);
+
     try {
       const { supabase, isSupabaseConfigured } = require('../supabase');
       if (isSupabaseConfigured() && supabase) {
-        // A) Buscar entitlements del combo en Supabase
-        const { data: sbEnts } = await supabase.from('daily_entitlements').select('id').eq('combo_id', id);
-        if (sbEnts && sbEnts.length > 0) {
-          const entIds = sbEnts.map(e => e.id);
-          for (let i = 0; i < entIds.length; i += 50) {
-            const batch = entIds.slice(i, i + 50);
-            await supabase.from('deliveries').delete().in('entitlement_id', batch);
-          }
-          for (let i = 0; i < entIds.length; i += 50) {
-            const batch = entIds.slice(i, i + 50);
-            await supabase.from('daily_entitlements').delete().in('id', batch);
-          }
-        } else {
-          await supabase.from('daily_entitlements').delete().eq('combo_id', id);
-        }
-
-        try {
-          await supabase.from('campaign_combos').delete().eq('combo_id', id);
-        } catch (ccErr) {}
-
-        try {
-          await supabase.from('delivery_campaigns').delete().eq('combo_id', id);
-        } catch (campErr) {}
-
-        const { error: sbErr } = await supabase.from('combos').delete().eq('id', id);
-        if (sbErr) {
-          console.error('[SUPABASE DELETE COMBO ERROR]', sbErr);
-        } else {
-          console.log('[SUPABASE DELETE COMBO SUCCESS]', id);
-        }
+        const { error } = await supabase.from('combos').update({ is_active: false }).eq('id', id);
+        if (error) console.warn('[SUPABASE DEACTIVATE COMBO WARN]', error.message);
       }
-    } catch (e) {
-      console.error('[SUPABASE CASCADE DELETE EXCEPTION]', e.message);
+    } catch (error) {
+      console.warn('[SUPABASE DEACTIVATE COMBO WARN]', error.message);
     }
-
-    // 2. Eliminación física completa en SQLite
-    db.prepare(`
-      DELETE FROM deliveries 
-      WHERE entitlement_id IN (SELECT id FROM daily_entitlements WHERE combo_id = ?)
-    `).run(id);
-    db.prepare('DELETE FROM daily_entitlements WHERE combo_id = ?').run(id);
-    db.prepare('DELETE FROM campaign_combos WHERE combo_id = ?').run(id);
-    db.prepare('DELETE FROM delivery_campaigns WHERE combo_id = ?').run(id);
-    db.prepare('DELETE FROM combos WHERE id = ?').run(id);
 
     await cache.delPattern('combos:*');
     await cache.delPattern('campaigns:*');
@@ -932,7 +889,7 @@ const deleteCombo = async (req, res) => {
     res.json({
       success: true,
       combos_assigned_today: getActiveAssignedCountToday(),
-      message: 'Combo eliminado exitosamente del catálogo y de la base de datos'
+      message: 'Combo desactivado del catálogo; el historial y las entregas se conservaron.'
     });
   } catch (err) {
     console.error('[DELETE COMBO ERROR]', err);
@@ -1154,46 +1111,8 @@ const ensureDeliveriesHydrated = async () => {
         });
         const remoteDeliveries = await Promise.race([queryPromise, timeoutPromise]);
         if (Array.isArray(remoteDeliveries)) {
-          if (remoteDeliveries.length === 0) {
-            db.prepare('DELETE FROM deliveries').run();
-            db.prepare("UPDATE daily_entitlements SET status = 'pending' WHERE status = 'claimed'").run();
-          } else {
-            const remoteIds = new Set(remoteDeliveries.map(d => d.id));
-            const localDeliveries = db.prepare('SELECT id, entitlement_id FROM deliveries').all();
-            for (const loc of localDeliveries) {
-              if (!remoteIds.has(loc.id)) {
-                db.prepare('DELETE FROM deliveries WHERE id = ?').run(loc.id);
-                if (loc.entitlement_id) {
-                  db.prepare("UPDATE daily_entitlements SET status = 'pending' WHERE id = ?").run(loc.entitlement_id);
-                }
-              }
-            }
-
-            const insertRemoteDelivery = db.prepare(`
-              INSERT OR IGNORE INTO deliveries (
-                id, entitlement_id, worker_id, distribution_point_id, delivered_by_user_id,
-                verification_method, signature_proof, challenge_nonce, is_offline_sync, delivered_at, campaign_id
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `);
-            const tx = db.transaction((list) => {
-              for (const d of list) {
-                insertRemoteDelivery.run(
-                  d.id,
-                  d.entitlement_id,
-                  d.worker_id,
-                  d.distribution_point_id,
-                  d.delivered_by_user_id,
-                  d.verification_method || 'passkey_qr',
-                  d.signature_proof,
-                  d.challenge_nonce,
-                  d.is_offline_sync ? 1 : 0,
-                  d.delivered_at,
-                  d.campaign_id || null
-                );
-              }
-            });
-            tx(remoteDeliveries);
-          }
+          const { syncRemoteDeliveries } = require('../services/delivery_hydration.service');
+          syncRemoteDeliveries(db, { ok: true, rows: remoteDeliveries });
         }
       }
     }
@@ -1717,7 +1636,7 @@ const updateWorkerRole = async (req, res) => {
         if (sbErr) {
           console.warn('[SUPABASE UPDATE ROLE ERROR]', sbErr.message);
         } else {
-          console.log(`[SUPABASE ROLE UPDATED] Funcionario ${worker.document_id} (${worker.full_name}) actualizado exitosamente a rol: ${role}`);
+          console.log(`[SUPABASE ROLE UPDATED] Funcionario ${maskIdentifier(worker.document_id)} actualizado a rol: ${role}`);
         }
       }
     } catch (e) {
@@ -1744,8 +1663,7 @@ const updateWorkerRole = async (req, res) => {
 
 const reloadCensus = async (req, res) => {
   try {
-    const { seedDatabase, syncFromSupabase } = require('../db');
-    seedDatabase(true);
+    const { syncFromSupabase } = require('../db');
     try {
       await syncFromSupabase();
     } catch (sbErr) {
@@ -1824,13 +1742,13 @@ const manageWorkerPassword = async (req, res) => {
             aaguid: 'admin_security_pin',
             enrolled_at: new Date().toISOString()
           }, { onConflict: 'credential_id' });
-          console.log(`[SUPABASE SYNC] ✅ PIN administrativo sincronizado en Supabase Cloud para ${worker.document_id}`);
+          console.log(`[SUPABASE SYNC] PIN administrativo sincronizado para ${maskIdentifier(worker.document_id)}`);
         }
       } catch (sbErr) {
         console.warn('[SUPABASE SYNC ADMIN PIN ERROR]', sbErr.message);
       }
 
-      console.log(`[SECURITY AUDIT] PIN administrativo actualizado para: ${worker.document_id} por: ${req.user?.document_id || 'admin'}`);
+      console.log(`[SECURITY AUDIT] PIN administrativo actualizado para: ${maskIdentifier(worker.document_id)} por: ${maskIdentifier(req.user?.document_id || 'admin')}`);
       return res.json({
         success: true,
         message: `PIN Administrativo de gobernanza (/coseg) y supervisión actualizado exitosamente para ${worker.full_name}.`,
@@ -1890,13 +1808,13 @@ const manageWorkerPassword = async (req, res) => {
             aaguid: 'beneficiary_formalization',
             enrolled_at: new Date().toISOString()
           }, { onConflict: 'credential_id' });
-          console.log(`[SUPABASE SYNC] ✅ Contraseña de beneficiario sincronizada en Supabase Cloud para ${worker.document_id}`);
+          console.log(`[SUPABASE SYNC] Contraseña de beneficiario sincronizada para ${maskIdentifier(worker.document_id)}`);
         }
       } catch (sbErr) {
         console.warn('[SUPABASE SYNC PWD ERROR]', sbErr.message);
       }
 
-      console.log(`[SECURITY AUDIT] Contraseña de carnet actualizada para funcionario: ${worker.document_id} por administrador: ${req.user?.document_id || 'admin'}`);
+      console.log(`[SECURITY AUDIT] Contraseña actualizada para funcionario: ${maskIdentifier(worker.document_id)} por administrador: ${maskIdentifier(req.user?.document_id || 'admin')}`);
       return res.json({
         success: true,
         message: `Contraseña de carnet y combos actualizada exitosamente para ${worker.full_name}.`,
@@ -1937,7 +1855,7 @@ const manageWorkerPassword = async (req, res) => {
         documentId: worker.document_id
       }, 1440); // 24 horas
 
-      console.log(`[SECURITY AUDIT] Funcionario ${worker.document_id} restablecido a estatus PRECARGADO por administrador: ${req.user?.document_id || 'admin'}`);
+      console.log(`[SECURITY AUDIT] Funcionario ${maskIdentifier(worker.document_id)} restablecido a estatus PRECARGADO por administrador: ${maskIdentifier(req.user?.document_id || 'admin')}`);
       return res.json({
         success: true,
         message: `Acceso restablecido para ${worker.full_name}. El funcionario deberá formalizar su clave en su próximo inicio de sesión.`,

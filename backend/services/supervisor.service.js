@@ -144,6 +144,8 @@ function processContingencyOverride({ worker_document_id, supervisor_id, overrid
   }
 
   const today = new Date().toISOString().split('T')[0];
+  const activeCamp = db.prepare("SELECT id FROM delivery_campaigns WHERE status = 'en_curso' LIMIT 1").get();
+  const campId = activeCamp ? activeCamp.id : null;
   let ent = db.prepare(`
     SELECT e.id, c.name as combo_name, c.icon as combo_icon 
     FROM daily_entitlements e 
@@ -172,9 +174,9 @@ function processContingencyOverride({ worker_document_id, supervisor_id, overrid
     }
     const newEntId = crypto.randomUUID();
     db.prepare(`
-      INSERT OR IGNORE INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status)
-      VALUES (?, ?, ?, ?, 'jornada_continua', 'pending')
-    `).run(newEntId, worker.id, activeCombo.id, today);
+      INSERT OR IGNORE INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status, campaign_id)
+      VALUES (?, ?, ?, ?, 'jornada_continua', 'pending', ?)
+    `).run(newEntId, worker.id, activeCombo.id, today, campId);
     ent = { id: newEntId, combo_name: activeCombo.name, combo_icon: activeCombo.icon };
   }
 
@@ -194,8 +196,6 @@ function processContingencyOverride({ worker_document_id, supervisor_id, overrid
   const supName = supervisor ? supervisor.full_name : 'Supervisor de Gestión Humana';
 
   const deliveryId = crypto.randomUUID();
-  const activeCamp = db.prepare("SELECT id FROM delivery_campaigns WHERE status = 'en_curso' LIMIT 1").get();
-  const campId = activeCamp ? activeCamp.id : null;
 
   let distPoint = distribution_point_id 
     ? db.prepare("SELECT id FROM distribution_points WHERE id = ?").get(distribution_point_id) 
@@ -236,6 +236,7 @@ function processContingencyOverride({ worker_document_id, supervisor_id, overrid
     delivery_id: deliveryId,
     entitlement_id: ent.id,
     combo_id: ent.combo_id,
+    campaign_id: campId,
     worker: {
       id: worker.id,
       full_name: worker.full_name,

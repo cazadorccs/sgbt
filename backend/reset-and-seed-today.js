@@ -11,7 +11,13 @@ const { clearDeliveriesInCloud } = require('./services/cloud_sync.service');
  * - Órdenes de lotes departamentales (department_batch_orders)
  * - Catálogo de combos, nómina de funcionarios y departamentos
  */
-async function resetDeliveriesAndSeedToday() {
+async function resetDeliveriesAndSeedToday({ confirmed = false } = {}) {
+  if (!confirmed || process.env.ALLOW_DESTRUCTIVE_DELIVERY_RESET !== 'true') {
+    throw new Error(
+      'El borrado de entregas está bloqueado. Requiere confirmación explícita y ALLOW_DESTRUCTIVE_DELIVERY_RESET=true.'
+    );
+  }
+
   const todayUtc = new Date().toISOString().split('T')[0];
   const todayVzla = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
   const today = todayVzla;
@@ -58,8 +64,17 @@ async function resetDeliveriesAndSeedToday() {
 }
 
 if (require.main === module) {
-  const res = resetDeliveriesAndSeedToday();
-  console.log('Resultado reset y preparación de hoy:', JSON.stringify(res, null, 2));
+  if (!process.argv.includes('--confirm-delivery-reset')) {
+    console.error('Uso destructivo bloqueado. Añada --confirm-delivery-reset y configure ALLOW_DESTRUCTIVE_DELIVERY_RESET=true.');
+    process.exitCode = 1;
+  } else {
+    resetDeliveriesAndSeedToday({ confirmed: true })
+      .then(result => console.log('Resultado reset y preparación de hoy:', JSON.stringify(result, null, 2)))
+      .catch(error => {
+        console.error('[RESET BLOQUEADO]', error.message);
+        process.exitCode = 1;
+      });
+  }
 }
 
 module.exports = { resetDeliveriesAndSeedToday };

@@ -6,6 +6,7 @@ const { db, seedDatabase, secureEnclaveSimulator } = require('../db');
 const { testSupabaseConnection, isSupabaseConfigured } = require('../supabase');
 const { getOutboxStats } = require('../services/outbox.service');
 const loggerService = require('../services/logger.service');
+const { maskIdentifier } = require('../services/audit_redaction.service');
 const { cache } = require('../services/cache.service');
 const { dbRouter } = require('../services/db_router.service');
 const { queue } = require('../services/queue.service');
@@ -87,16 +88,31 @@ const exportBackup = (req, res) => {
 
 const factoryReset = (req, res) => {
   const isProduction = process.env.NODE_ENV === 'production';
-  if (isProduction && !process.env.SYSTEM_RESET_SECRET) {
+  if (process.env.ALLOW_DESTRUCTIVE_FACTORY_RESET !== 'true') {
+    return res.status(503).json({
+      error: 'El reinicio total está deshabilitado. Requiere una ventana de mantenimiento autorizada.',
+      code: 'FACTORY_RESET_DISABLED'
+    });
+  }
+  if (isProduction && (
+    String(process.env.SYSTEM_RESET_SECRET || '').trim().length < 16
+    || !String(process.env.SYSTEM_RESET_PHRASE || '').trim()
+  )) {
     return res.status(500).json({
-      error: 'Operación bloqueada por política DevSecOps: SYSTEM_RESET_SECRET no está configurado en el entorno de producción.'
+      error: 'Operación bloqueada por política DevSecOps: configure SYSTEM_RESET_SECRET y SYSTEM_RESET_PHRASE.'
     });
   }
 
   const { phrase, pin, key, keep_templates } = req.body;
   const provided = (phrase || pin || key || '').trim();
-  const configuredSecret = (process.env.SYSTEM_RESET_SECRET || '0578').trim();
-  const configuredPhrase = (process.env.SYSTEM_RESET_PHRASE || 'REINICIAR SISTEMA').trim();
+  const configuredSecret = String(
+    process.env.SYSTEM_RESET_SECRET
+    || (process.env.NODE_ENV === 'test' ? '0578' : '')
+  ).trim();
+  const configuredPhrase = String(
+    process.env.SYSTEM_RESET_PHRASE
+    || (process.env.NODE_ENV === 'test' ? 'REINICIAR SISTEMA' : '')
+  ).trim();
 
   if (provided !== configuredPhrase && provided !== configuredSecret) {
     return res.status(400).json({
@@ -152,14 +168,55 @@ const factoryReset = (req, res) => {
 };
 
 const initializeSetup = (req, res) => {
-  const { admin, tenant, distribution_point, combo, combos, workers, clear_demo_data } = req.body;
+  const { admin, tenant, distribution_point, combo, combos, workers, clear_demo_data, setup_secret } = req.body;
 
   if (!admin || !admin.document_id || !admin.full_name) {
     return res.status(400).json({ error: 'Los datos del administrador son obligatorios (cédula y nombre).' });
   }
 
   try {
-    if (clear_demo_data !== false) {
+    const configuredSetupSecret = String(process.env.SYSTEM_SETUP_SECRET || '').trim();
+    const providedSetupSecret = String(setup_secret || '').trim();
+    if (
+      process.env.NODE_ENV === 'production'
+      && (
+        configuredSetupSecret.length < 32
+        || /replace_with|example|placeholder/i.test(configuredSetupSecret)
+      )
+    ) {
+      return res.status(503).json({
+        error: 'SYSTEM_SETUP_SECRET debe configurarse con al menos 32 caracteres.',
+        code: 'SETUP_SECRET_NOT_CONFIGURED'
+      });
+    }
+    if (configuredSetupSecret) {
+      const expected = Buffer.from(configuredSetupSecret);
+      const supplied = Buffer.from(providedSetupSecret);
+      if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) {
+        return res.status(401).json({ error: 'Clave de inicialización no válida.' });
+      }
+    } else if (providedSetupSecret) {
+      return res.status(401).json({ error: 'Clave de inicialización no válida.' });
+    }
+
+    const existingDeliveries = db.prepare('SELECT COUNT(*) AS count FROM deliveries').get()?.count || 0;
+    const existingAdmins = db.prepare(
+      "SELECT COUNT(*) AS count FROM workers WHERE role IN ('admin', 'director') AND status = 'active'"
+    ).get()?.count || 0;
+    if (existingDeliveries > 0 || existingAdmins > 0) {
+      return res.status(409).json({
+        error: 'La inicialización solo está disponible antes de registrar administradores o entregas.',
+        code: 'SETUP_ALREADY_IN_USE'
+      });
+    }
+
+    if (clear_demo_data === true) {
+      if (process.env.ALLOW_SETUP_DATA_RESET !== 'true') {
+        return res.status(403).json({
+          error: 'El borrado de datos de configuración está deshabilitado.',
+          code: 'SETUP_DATA_RESET_DISABLED'
+        });
+      }
       db.exec(`
         DELETE FROM deliveries;
         DELETE FROM daily_entitlements;
@@ -306,7 +363,7 @@ const initializeSetup = (req, res) => {
       }
     }
 
-    console.log(`[SETUP COMPLETE] Instalación completada para: ${tenant?.entity_name || 'Ente'}. Admin: ${admin.full_name}. Modo producción activado. Nómina cargada: ${importedWorkersCount}`);
+    console.log(`[SETUP COMPLETE] Instalación completada. Administrador: ${maskIdentifier(admin.document_id)}. Nómina cargada: ${importedWorkersCount}`);
 
     try {
       const { supabase, isSupabaseConfigured } = require('../supabase');
@@ -375,8 +432,8 @@ const toggleDemoMode = (req, res) => {
     `).run(isDemo ? 1 : 0);
 
     if (isDemo) {
-      seedDatabase(true);
-      console.log('[DEMO MODE] Modo de demostración ACTIVADO y datos de prueba restaurados.');
+      seedDatabase(false);
+      console.log('[DEMO MODE] Modo de demostración ACTIVADO; se preservaron los datos existentes.');
     } else {
       console.log('[DEMO MODE] Modo de demostración DESACTIVADO. Sistema en Modo Producción.');
     }

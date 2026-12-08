@@ -4,6 +4,7 @@
 // ============================================================================
 
 const { db } = require('../db');
+const { sanitizeObject, sanitizeXssString } = require('../services/input_sanitizer.service');
 
 /**
  * Middleware para parsear cookies de forma nativa sin dependencias externas
@@ -87,50 +88,6 @@ function securityHardening(req, res, next) {
 }
 
 /**
- * Sanitiza recursivamente cadenas para prevenir Cross-Site Scripting (XSS).
- * Neutraliza <script>, <iframe>, event handlers (onload, onerror, onclick) y javascript: URIs.
- */
-function sanitizeXssString(str) {
-  if (typeof str !== 'string') return str;
-  return str
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
-    .replace(/<object\b[^<]*(?:(?!<\/object>)<[^<]*)*<\/object>/gi, '')
-    .replace(/<embed\b[^<]*(?:(?!<\/embed>)<[^<]*)*<\/embed>/gi, '')
-    .replace(/javascript\s*:/gi, 'blocked-javascript:')
-    .replace(/vbscript\s*:/gi, 'blocked-vbscript:')
-    .replace(/\bon\w+\s*=\s*(['"]).*?\1/gi, '')
-    .replace(/\bon\w+\s*=\s*[^>\s]+/gi, '');
-}
-
-function sanitizeObject(obj, currentKey = '') {
-  if (!obj || typeof obj !== 'object') return obj;
-
-  // Preservar datos legítimos de imágenes Base64 / QR
-  if (typeof obj === 'string') {
-    if (currentKey === 'photo_base64' || currentKey === 'avatar_url' || currentKey === 'qr_payload') {
-      return obj;
-    }
-    return sanitizeXssString(obj);
-  }
-
-  if (Array.isArray(obj)) {
-    return obj.map((item, idx) => sanitizeObject(item, String(idx)));
-  }
-
-  const sanitized = {};
-  for (const key of Object.keys(obj)) {
-    // Preservar campos que contienen datos binarios / hashes / firmas
-    if (key === 'photo_base64' || key === 'password' || key === 'admin_secret' || key === 'passkey_proof' || key === 'rawBody') {
-      sanitized[key] = obj[key];
-    } else {
-      sanitized[key] = sanitizeObject(obj[key], key);
-    }
-  }
-  return sanitized;
-}
-
-/**
  * Middleware de Sanitización Activa Anti-XSS para req.body, req.query y req.params
  */
 function xssSanitizerMiddleware(req, res, next) {
@@ -138,7 +95,18 @@ function xssSanitizerMiddleware(req, res, next) {
     req.body = sanitizeObject(req.body);
   }
   if (req.query && typeof req.query === 'object') {
-    req.query = sanitizeObject(req.query);
+    const sanitizedQuery = sanitizeObject(req.query);
+    try {
+      Object.defineProperty(req, 'query', {
+        value: sanitizedQuery,
+        writable: true,
+        configurable: true,
+        enumerable: true
+      });
+    } catch (error) {
+      // Output escaping remains the security boundary if the framework query getter cannot be replaced.
+      req.sanitizedQuery = sanitizedQuery;
+    }
   }
   if (req.params && typeof req.params === 'object') {
     req.params = sanitizeObject(req.params);

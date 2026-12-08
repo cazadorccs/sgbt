@@ -42,14 +42,7 @@ function extractToken(req) {
   if (req.headers['x-worker-session']) {
     return String(req.headers['x-worker-session']).trim();
   }
-  // 4. Parámetro de consulta restringido ÚNICAMENTE a descargas directas del navegador (ej. exportaciones)
-  // Blindaje CWE-598: Prohíbe tokens en query string en el resto de la API para prevenir fugas en logs
-  if (req.query && req.query.session_token) {
-    const isExportPath = req.path && (req.path.includes('/export') || req.path.includes('/download') || req.path.includes('/print'));
-    if (isExportPath) {
-      return String(req.query.session_token).trim();
-    }
-  }
+  // Nunca se aceptan credenciales en query strings; pueden quedar en historial, Referer y logs.
   return null;
 }
 
@@ -59,7 +52,8 @@ function isTokenRevoked(jti) {
     const revoked = db.prepare('SELECT 1 FROM revoked_tokens WHERE jti = ?').get(jti);
     return Boolean(revoked);
   } catch (e) {
-    return false;
+    console.error('[AUTH] No se pudo consultar la lista de revocación; se deniega por seguridad.', e.message);
+    return true;
   }
 }
 
@@ -74,7 +68,7 @@ function authenticate(req, res, next) {
   }
 
   const result = verifySessionToken(token);
-  if (!result.valid || isTokenRevoked(result.payload?.jti)) {
+    if (!result.valid || isTokenRevoked(result.payload?.jti)) {
     req.user = null;
     return next();
   }
@@ -257,8 +251,11 @@ function requireRole(...allowedRoles) {
       });
     }
 
-    // Superusuarios y Directores institucionales con sesión administrativa tienen acceso universal
-    if (sessionRole === 'admin' || sessionRole === 'director' || (normalizedAllowed.includes(dbRole) && normalizedAllowed.includes(sessionRole))) {
+    // Los privilegios de la sesión solo valen mientras el rol actual en base de datos también sea privilegiado.
+    const privilegedRoles = ['admin', 'director'];
+    const currentPrivilegedRoleMatches = privilegedRoles.includes(sessionRole)
+      && privilegedRoles.includes(dbRole);
+    if (currentPrivilegedRoleMatches || (normalizedAllowed.includes(dbRole) && normalizedAllowed.includes(sessionRole))) {
       return next();
     }
 

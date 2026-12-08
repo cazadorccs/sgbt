@@ -109,6 +109,9 @@ function createDeviceSession({ workerId, role, scope, documentId, deviceId, devi
     );
   } catch (err) {
     console.warn('[SESSION SERVICE WARNING] Error registrando sesión de dispositivo:', err.message);
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('No se pudo registrar la sesión segura del dispositivo.');
+    }
   }
 
   return {
@@ -134,8 +137,12 @@ function validateAndUpdateDeviceSession(jti, incomingDeviceId = null) {
     `).get(jti);
 
     if (!session) {
-      // Si no existe registro histórico (e.g. sesión creada antes de la migración), permitir con advertencia
-      return { valid: true, isLegacy: true };
+      // Vercel mantiene SQLite por instancia; los JWT firmados siguen verificándose y expiran.
+      // En un servidor persistente, una sesión ausente debe rechazarse en producción.
+      if (process.env.NODE_ENV !== 'production' || process.env.VERCEL) {
+        return { valid: true, isLegacy: true };
+      }
+      return { valid: false, error: 'El estado de la sesión no está registrado.' };
     }
 
     if (session.is_active !== 1) {
@@ -176,7 +183,7 @@ function validateAndUpdateDeviceSession(jti, incomingDeviceId = null) {
     return { valid: true, session };
   } catch (err) {
     console.error('[DEVICE SESSION VALIDATION ERROR]', err);
-    return { valid: true }; // Fallback tolerante en caso de error transitorio
+    return { valid: false, error: 'No se pudo validar el estado de la sesión.' };
   }
 }
 

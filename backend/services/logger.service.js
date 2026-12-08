@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { db } = require('../db');
+const { sanitizeEndpoint, sanitizePayload } = require('./audit_redaction.service');
 
 const LOGS_DIR = path.join(__dirname, '../logs');
 const ACTIVITY_LOG_PATH = path.join(LOGS_DIR, 'activity.log');
@@ -53,30 +54,6 @@ try {
 const logStreamClients = new Set();
 
 /**
- * Sanitiza objetos o cadenas para eliminar credenciales y limitar tamaño
- */
-function sanitizePayload(payload, maxLen = 3000) {
-  if (!payload) return null;
-  try {
-    let obj = payload;
-    if (typeof payload === 'string') {
-      try { obj = JSON.parse(payload); } catch { return payload.slice(0, maxLen); }
-    }
-    const clean = JSON.parse(JSON.stringify(obj, (k, v) => {
-      const lowerKey = k.toLowerCase();
-      if (lowerKey.includes('password') || lowerKey.includes('secret') || lowerKey.includes('token') || lowerKey.includes('private_key')) {
-        return '***REDACTED***';
-      }
-      return v;
-    }));
-    const str = JSON.stringify(clean);
-    return str.length > maxLen ? str.slice(0, maxLen) + '...[TRUNCATED]' : str;
-  } catch {
-    return String(payload).slice(0, maxLen);
-  }
-}
-
-/**
  * Registra un evento en la base de datos, en el archivo de texto y lo transmite por SSE
  */
 function logActivity(entry) {
@@ -88,7 +65,7 @@ function logActivity(entry) {
   const source = entry.source || 'server';
   const action = entry.action || 'GENERAL_EVENT';
   const method = entry.method || null;
-  const endpoint = entry.endpoint || null;
+  const endpoint = sanitizeEndpoint(entry.endpoint || entry.path);
   const statusCode = entry.statusCode || (entry.status_code !== undefined ? entry.status_code : null);
   const durationMs = entry.durationMs || (entry.duration_ms !== undefined ? entry.duration_ms : null);
   const userId = entry.userId || entry.user_id || null;
@@ -109,7 +86,7 @@ function logActivity(entry) {
     status_code: statusCode,
     duration_ms: durationMs,
     user_id: userId,
-    user_name: userName,
+    user_name: userName ? '[REDACTED]' : null,
     ip_address: ipAddress,
     request_payload: requestPayload,
     response_payload: responsePayload,
@@ -133,7 +110,7 @@ function logActivity(entry) {
 
   // 2. Escritura en archivo persistente backend/logs/activity.log
   try {
-    const textLine = `[${timestamp}] [${level}] [${source}] [${action}] ${method || ''} ${endpoint || ''} - Status: ${statusCode || 'N/A'} - Time: ${durationMs ? durationMs + 'ms' : 'N/A'} - User: ${userName || userId || 'Anon'} - Error: ${errorMessage || 'None'} - Payload: ${requestPayload || ''}\n`;
+    const textLine = `[${timestamp}] [${level}] [${source}] [${action}] ${method || ''} ${endpoint || ''} - Status: ${statusCode || 'N/A'} - Time: ${durationMs ? durationMs + 'ms' : 'N/A'} - User: ${userId || 'Anon'} - Error: ${errorMessage || 'None'} - Payload: ${requestPayload || ''}\n`;
     fs.appendFileSync(ACTIVITY_LOG_PATH, textLine, 'utf8');
   } catch (fsErr) {
     // Si falla la escritura en disco no interrumpir el flujo
@@ -259,6 +236,7 @@ function addStreamClient(req, res) {
 
 module.exports = {
   logActivity,
+  sanitizeEndpoint,
   logInfo,
   logWarn,
   logError,

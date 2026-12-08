@@ -349,6 +349,7 @@ const operadorDeliver = async (req, res) => {
         entitlement_id: item.entitlement_id,
         worker_id: worker.id,
         combo_id: item.combo_id,
+        campaign_id: campaignId,
         verification_method: 'manual_operador',
         delivered_at: new Date().toISOString()
       })));
@@ -544,6 +545,7 @@ const operadorSyncBatch = async (req, res) => {
           entitlement_id: d.entitlement_id,
           worker_id: worker.id,
           combo_id: d.combo_id,
+          campaign_id: campaignId,
           verification_method: 'manual_operador_offline',
           delivered_at: item.delivered_at || new Date().toISOString()
         })));

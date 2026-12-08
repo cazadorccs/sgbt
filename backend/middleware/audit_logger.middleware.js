@@ -47,6 +47,8 @@ function auditLoggerMiddleware(req, res, next) {
     else if (req.path.includes('/auth/passkey/register')) action = 'PASSKEY_ENROLLMENT';
     else if (req.path.includes('/payroll/batch-import')) action = 'PAYROLL_EXCEL_INGESTION';
     else if (req.path.includes('/manual-dispatch/deliver')) action = 'MANUAL_DELIVERY';
+    else if (req.path.includes('/fingerprint/identify')) action = 'FINGERPRINT_IDENTIFY';
+    else if (req.path.includes('/fingerprint/deliver')) action = 'FINGERPRINT_DELIVERY';
     else if (req.path.includes('/supervisor/contingency')) action = 'CONTINGENCY_OVERRIDE';
     else if (req.path.includes('/combos') && req.method !== 'GET') action = 'COMBO_MUTATION';
 

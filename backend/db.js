@@ -21,9 +21,11 @@ function getProductionSeed() {
 }
 
 const isVercel = Boolean(process.env.VERCEL);
-const DB_PATH = isVercel 
-  ? path.join('/tmp', 'combos_platform.sqlite') 
-  : path.join(__dirname, 'combos_platform.sqlite');
+const DB_PATH = process.env.SGBT_DB_PATH
+  ? path.resolve(process.env.SGBT_DB_PATH)
+  : isVercel
+    ? path.join('/tmp', 'combos_platform.sqlite')
+    : path.join(__dirname, 'combos_platform.sqlite');
 
 let rawDb = null;
 let isWasmMode = false;
@@ -302,7 +304,7 @@ function initializeDatabase() {
       worker_id TEXT NOT NULL REFERENCES workers(id) ON DELETE RESTRICT,
       distribution_point_id TEXT NOT NULL REFERENCES distribution_points(id) ON DELETE RESTRICT,
       delivered_by_user_id TEXT REFERENCES workers(id),
-      verification_method TEXT NOT NULL DEFAULT 'passkey_qr', -- 'passkey_qr', 'nfc_card', 'supervisor_override'
+      verification_method TEXT NOT NULL DEFAULT 'passkey_qr', -- 'passkey_qr', 'nfc_card', 'supervisor_override', 'fingerprint_zk4500'
       signature_proof TEXT,
       challenge_nonce TEXT,
       supervisor_id TEXT REFERENCES workers(id),
@@ -742,9 +744,6 @@ function initializeDatabase() {
 
   // Regla de Exclusividad: Garantizar que no hayan 2 o más jornadas activas al mismo tiempo
   try {
-    // Purgar duplicados huérfanos sin entregas
-    db.prepare("DELETE FROM delivery_campaigns WHERE id IN ('00b0edff-a9db-4dcf-84fa-25b9cea1ae9b', '725f2015-ec78-4b2d-a601-e85c31153321')").run();
-
     const activeCamps = db.prepare("SELECT id FROM delivery_campaigns WHERE status = 'en_curso' ORDER BY created_at DESC, id DESC").all();
     if (activeCamps.length > 1) {
       // Priorizar la campaña fija institucional '51f3c32c-3b68-40f6-97ed-37f7c8e9441b' si está en el grupo
@@ -824,12 +823,12 @@ function initializeDatabase() {
       if (assignedCombos.length > 0 && allWorkers && allWorkers.length > 0) {
         const assignTx = db.transaction((workersList) => {
           const insEnt = db.prepare(`
-            INSERT OR IGNORE INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status)
-            VALUES (?, ?, ?, ?, 'jornada_continua', 'pending')
+            INSERT OR IGNORE INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status, campaign_id)
+            VALUES (?, ?, ?, ?, 'jornada_continua', 'pending', ?)
           `);
           for (const w of workersList) {
             for (const c of assignedCombos) {
-              insEnt.run(crypto.randomUUID(), w.id, c.id, today);
+              insEnt.run(crypto.randomUUID(), w.id, c.id, today, activeCamp ? activeCamp.id : null);
             }
           }
         });
@@ -854,6 +853,14 @@ function initializeDatabase() {
 
 function seedDatabase(force = false) {
   if (force) {
+    if (
+      process.env.NODE_ENV !== 'test'
+      && process.env.ALLOW_DESTRUCTIVE_SEED_RESET !== 'true'
+    ) {
+      throw new Error(
+        'El reinicio destructivo de seedDatabase está bloqueado. Use un entorno de prueba o autorización explícita.'
+      );
+    }
     try {
       db.exec(`
         DELETE FROM deliveries;
@@ -1258,19 +1265,7 @@ async function syncFromSupabase() {
           try {
             const parsed = JSON.parse(campStore.description);
             if (parsed && Array.isArray(parsed.campaigns)) {
-              // Reconciliar eliminaciones: las jornadas que ya no existan en la nube se eliminan de SQLite
-              const remoteCampIds = new Set(parsed.campaigns.map(c => c.id));
-              const localCamps = db.prepare('SELECT id FROM delivery_campaigns').all();
-              for (const loc of localCamps) {
-                if (!remoteCampIds.has(loc.id)) {
-                  try {
-                    db.prepare("DELETE FROM campaign_combos WHERE campaign_id = ?").run(loc.id);
-                    db.prepare("DELETE FROM system_notifications WHERE campaign_id = ?").run(loc.id);
-                    db.prepare("DELETE FROM delivery_campaigns WHERE id = ?").run(loc.id);
-                  } catch (e) {}
-                }
-              }
-
+              // La hidratación es aditiva: una ausencia en una respuesta parcial nunca borra datos locales.
               const insertCamp = db.prepare(`
                 INSERT INTO delivery_campaigns (id, name, description, start_date, end_date, combo_id, target_group, distribution_point_id, status, notification_sent, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1320,17 +1315,6 @@ async function syncFromSupabase() {
           r.id !== SYNC_WORKERS_META_STORE_UUID &&
           !String(r.name || '').startsWith('__SYSTEM_')
         );
-        const remoteIds = new Set(remoteCombos.map(r => r.id));
-        const localCombos = db.prepare("SELECT id FROM combos WHERE name NOT LIKE '__SYSTEM_%'").all();
-        for (const loc of localCombos) {
-          if (!remoteIds.has(loc.id)) {
-            try {
-              db.prepare("DELETE FROM daily_entitlements WHERE combo_id = ? AND status = 'pending'").run(loc.id);
-              db.prepare('DELETE FROM delivery_campaigns WHERE combo_id = ?').run(loc.id);
-              db.prepare('DELETE FROM combos WHERE id = ?').run(loc.id);
-            } catch (e) {}
-          }
-        }
 
         for (const c of remoteCombos) {
           try {
@@ -1361,18 +1345,7 @@ async function syncFromSupabase() {
       }
     } catch (e) {}
 
-    let remoteWorkers = [];
-    try {
-      let page = 0;
-      const pageSize = 1000;
-      while (page < 5) {
-        const { data, error } = await supabase.from('workers').select('*').range(page * pageSize, (page + 1) * pageSize - 1);
-        if (error || !Array.isArray(data) || data.length === 0) break;
-        remoteWorkers = remoteWorkers.concat(data);
-        if (data.length < pageSize) break;
-        page++;
-      }
-    } catch (wCatch) {}
+    const remoteWorkers = await fetchAllRows('workers');
 
     if (Array.isArray(remoteWorkers) && remoteWorkers.length > 0) {
       const insertWorker = db.prepare(`
@@ -1436,19 +1409,7 @@ async function syncFromSupabase() {
         }
       });
       txWorkers(remoteWorkers);
-      // Reconciliar eliminaciones y fusiones remotas en SQLite
-      const remoteIds = new Set(remoteWorkers.map(rw => rw.id));
-      const localWorkers = db.prepare('SELECT id FROM workers').all();
-      for (const loc of localWorkers) {
-        if (!remoteIds.has(loc.id)) {
-          try {
-            db.prepare('DELETE FROM daily_entitlements WHERE worker_id = ?').run(loc.id);
-            db.prepare('DELETE FROM passkey_credentials WHERE worker_id = ?').run(loc.id);
-            db.prepare('DELETE FROM deliveries WHERE worker_id = ?').run(loc.id);
-            db.prepare('DELETE FROM workers WHERE id = ?').run(loc.id);
-          } catch (e) {}
-        }
-      }
+      // La ausencia en una carga remota nunca elimina trabajadores ni su historial local.
       try {
         db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_workers_document_id ON workers(document_id)').run();
       } catch (idxErr) {}
@@ -1524,8 +1485,18 @@ async function syncFromSupabase() {
     });
     if (Array.isArray(remoteEntitlements) && remoteEntitlements.length > 0) {
       const insertRemoteEnt = db.prepare(`
-        INSERT OR REPLACE INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status, campaign_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          worker_id = excluded.worker_id,
+          combo_id = excluded.combo_id,
+          valid_date = excluded.valid_date,
+          shift = excluded.shift,
+          status = CASE
+            WHEN daily_entitlements.status = 'claimed' THEN 'claimed'
+            ELSE excluded.status
+          END,
+          campaign_id = COALESCE(excluded.campaign_id, daily_entitlements.campaign_id)
       `);
       const txEntitlements = db.transaction((entList) => {
         for (const ent of entList) {
@@ -1536,7 +1507,8 @@ async function syncFromSupabase() {
               ent.combo_id,
               ent.valid_date,
               ent.shift || 'jornada_continua',
-              ent.status || 'pending'
+              ent.status || 'pending',
+              ent.campaign_id || null
             );
           } catch (e) {}
         }
@@ -1551,55 +1523,11 @@ async function syncFromSupabase() {
       ascending: false
     });
     if (Array.isArray(remoteDeliveries)) {
-      if (remoteDeliveries.length === 0) {
-        db.prepare('DELETE FROM deliveries').run();
-        db.prepare("UPDATE daily_entitlements SET status = 'pending' WHERE status = 'claimed'").run();
-        console.log('[SUPABASE HYDRATION] 0 entregas en Supabase Cloud. Entregas locales reconciliadas a 0.');
-      } else {
-        const remoteIds = new Set(remoteDeliveries.map(d => d.id));
-        const localDeliveries = db.prepare('SELECT id, entitlement_id FROM deliveries').all();
-        for (const loc of localDeliveries) {
-          if (!remoteIds.has(loc.id)) {
-            db.prepare('DELETE FROM deliveries WHERE id = ?').run(loc.id);
-            if (loc.entitlement_id) {
-              db.prepare("UPDATE daily_entitlements SET status = 'pending' WHERE id = ?").run(loc.entitlement_id);
-            }
-          }
-        }
-
-        const insertRemoteDelivery = db.prepare(`
-          INSERT OR IGNORE INTO deliveries (
-            id, entitlement_id, worker_id, distribution_point_id, delivered_by_user_id,
-            verification_method, signature_proof, challenge_nonce, is_offline_sync, delivered_at, campaign_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
-        const markClaimedStmt = db.prepare("UPDATE daily_entitlements SET status = 'claimed' WHERE id = ?");
-        const txDeliveries = db.transaction((delList) => {
-          for (const d of delList) {
-            try {
-              insertRemoteDelivery.run(
-                d.id,
-                d.entitlement_id,
-                d.worker_id,
-                d.distribution_point_id,
-                d.delivered_by_user_id,
-                d.verification_method || 'passkey_qr',
-                d.signature_proof,
-                d.challenge_nonce,
-                d.is_offline_sync ? 1 : 0,
-                d.delivered_at,
-                d.campaign_id
-              );
-
-              if (d.entitlement_id) {
-                markClaimedStmt.run(d.entitlement_id);
-              }
-            } catch (e) {}
-          }
-        });
-        txDeliveries(remoteDeliveries);
-        console.log(`[SUPABASE HYDRATION] ${remoteDeliveries.length} entregas sincronizadas desde Supabase Cloud.`);
-      }
+      const { syncRemoteDeliveries } = require('./services/delivery_hydration.service');
+      const syncResult = syncRemoteDeliveries(db, { ok: true, rows: remoteDeliveries });
+      console.log(
+        `[SUPABASE HYDRATION] ${syncResult.synced} entregas nuevas importadas; no se eliminan registros locales durante la hidratación.`
+      );
     }
 
     // Hidratar órdenes de lotes departamentales desde Supabase Cloud
@@ -1611,12 +1539,8 @@ async function syncFromSupabase() {
       console.warn('[SUPABASE HYDRATION WARN] Lotes departamentales / Actas:', batchHydErr.message);
     }
 
-    // Saneamiento estricto anti-simulaciones:
-    // Nunca fabricar entregas sintéticas (AUTO_INTEGRITY_SYNC) a partir de derechos huérfanos.
-    // Si existiera alguna entrega sintética previa en SQLite, eliminarla para preservar la integridad real.
-    try {
-      db.prepare("DELETE FROM deliveries WHERE signature_proof = 'AUTO_INTEGRITY_SYNC'").run();
-    } catch (e) {}
+    // Las filas de entregas son inmutables durante la hidratación; fixtures se excluyen al reportar,
+    // nunca se borran de una base de producción automáticamente.
 
     // Hidratar tarjetas NFC vinculadas desde Supabase Cloud
     const { data: remoteNfc, error: nfcErr } = await supabase.from('nfc_cards').select('*');

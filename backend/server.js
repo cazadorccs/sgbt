@@ -11,6 +11,8 @@ const { readyPromise } = require('./db');
 const { errorHandler, rfc7807Middleware } = require('./middleware/error.middleware');
 const { idempotencyMiddleware } = require('./middleware/idempotency.middleware');
 const { securityHardening, cookieParserMiddleware, xssSanitizerMiddleware } = require('./middleware/security.middleware');
+const { authenticate } = require('./middleware/auth.middleware');
+const { getAllowedOrigins, isAllowedOrigin } = require('./services/origin_policy.service');
 const apiRoutes = require('./routes');
 
 const app = express();
@@ -38,27 +40,16 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 // Configuración de CORS segura con lista blanca y credenciales (Mitigación CWE-942)
-const allowedOrigins = [
-  'https://sgbt-bice.vercel.app',
-  process.env.APP_URL
-].filter(Boolean);
-
-if (process.env.NODE_ENV !== 'production') {
-  allowedOrigins.push('http://localhost:3000', 'http://127.0.0.1:3000');
-}
+const allowedOrigins = getAllowedOrigins(process.env);
 
 app.use(cors({
   credentials: true,
   origin: (origin, callback) => {
-    // Permitir llamadas sin origen (Apps nativas, PWA, curl, scripts o tests)
-    if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV === 'test') {
+    // Los clientes nativos/curl pueden carecer de Origin; los navegadores usan lista exacta.
+    if (isAllowedOrigin(origin, allowedOrigins, process.env)) {
       return callback(null, true);
     }
-    // Permitir dominios de despliegue en Vercel del proyecto
-    if (typeof origin === 'string' && (origin.endsWith('.vercel.app') || origin.endsWith('mippci.gob.ve'))) {
-      return callback(null, true);
-    }
-    return callback(new Error(`Bloqueado por política CORS: El origen ${origin} no está autorizado.`));
+    return callback(new Error('Bloqueado por política CORS: origen no autorizado.'));
   }
 }));
 
@@ -133,6 +124,7 @@ app.use('/docs', express.static(path.join(__dirname, '../public/docs'), staticCa
 app.use('/docs', express.static(path.join(__dirname, '../docs'), staticCacheOptions));
 
 const { auditLoggerMiddleware } = require('./middleware/audit_logger.middleware');
+const { sanitizeEndpoint } = require('./services/logger.service');
 
 // Middleware de auditoría universal y traza de peticiones HTTP
 app.use(auditLoggerMiddleware);
@@ -141,7 +133,7 @@ app.use((req, res, next) => {
     const t0 = Date.now();
     res.on('finish', () => {
       const dur = Date.now() - t0;
-      console.log(`[HTTP ${res.statusCode}] ${req.method} ${req.originalUrl} - ${dur}ms`);
+      console.log(`[HTTP ${res.statusCode}] ${req.method} ${sanitizeEndpoint(req.originalUrl)} - ${dur}ms`);
     });
   }
   next();
@@ -189,6 +181,8 @@ app.use('/api', (req, res, next) => {
 });
 
 // Soporte de idempotencia en peticiones mutadoras de la API (RFC / Idempotency-Key)
+// Autenticar antes de leer/escribir respuestas idempotentes evita replay cacheado sin sesión.
+app.use('/api', authenticate);
 app.use('/api', idempotencyMiddleware);
 
 // Montaje de rutas de la API REST v1

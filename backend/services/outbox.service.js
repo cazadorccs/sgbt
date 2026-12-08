@@ -104,6 +104,12 @@ async function processPendingEvents(batchSize = 50) {
         const { error } = await supabase.from(targetTable).upsert(data, { onConflict: 'id' });
         if (error) throw error;
       }
+      if (ev.aggregate_type === 'delivery' && data.entitlement_id) {
+        const { error } = await supabase.from('daily_entitlements')
+          .update({ status: 'claimed' })
+          .eq('id', data.entitlement_id);
+        if (error) throw error;
+      }
 
       db.prepare(`
         UPDATE outbox_events

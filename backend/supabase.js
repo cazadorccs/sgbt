@@ -13,7 +13,23 @@ const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_ANON_KEY || 
   process.env.SUPABASE_SGBT_ANON_KEY || 
   process.env.SUPABASE_KEY;
-const databaseUrl = process.env.DATABASE_URL;
+function normalizePgConnectionString(value) {
+  if (!value) return null;
+  try {
+    const parsed = new URL(String(value).trim());
+    parsed.searchParams.delete('sslmode');
+    parsed.searchParams.delete('ssl');
+    return parsed.toString();
+  } catch {
+    return String(value).trim();
+  }
+}
+
+const databaseUrl = normalizePgConnectionString(
+  process.env.DATABASE_URL
+  || process.env.POSTGRES_URL_NON_POOLING
+  || process.env.POSTGRES_URL
+);
 
 let supabase = null;
 let pgPool = null;
@@ -117,7 +133,9 @@ async function testSupabaseConnection() {
  * superando la restricción estricta de 1000 filas (max-rows) de PostgREST.
  */
 async function fetchAllRows(tableName, options = {}) {
-  if (!supabase) return [];
+  if (!supabase) {
+    throw new Error('Supabase REST client is not configured.');
+  }
   const pageSize = options.pageSize || 1000;
   const maxPages = options.maxPages || 10; // Hasta 10,000 registros
   let results = [];
@@ -137,9 +155,18 @@ async function fetchAllRows(tableName, options = {}) {
     }
 
     const { data, error } = await q;
-    if (error || !Array.isArray(data) || data.length === 0) break;
+    if (error) {
+      throw new Error(`Supabase fetch ${tableName} failed: ${error.message}`);
+    }
+    if (!Array.isArray(data)) {
+      throw new Error(`Supabase fetch ${tableName} returned an invalid response.`);
+    }
+    if (data.length === 0) break;
     results = results.concat(data);
     if (data.length < pageSize) break;
+    if (page + 1 >= maxPages) {
+      throw new Error(`Supabase fetch ${tableName} hit the ${maxPages}-page safety limit; result is incomplete.`);
+    }
     page++;
   }
 

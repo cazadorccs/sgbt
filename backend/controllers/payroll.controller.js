@@ -4,13 +4,13 @@
 const crypto = require('crypto');
 const xlsx = require('xlsx');
 const { db, syncWorkersMetaToCloud } = require('../db');
-const { verifyWebhookHmac } = require('../crypto-utils');
+const {
+  getPayrollWebhookSecret,
+  isDemoSignatureAllowed,
+  verifyPayrollSignature
+} = require('../services/payroll_webhook_security.service');
 
-const isProduction = process.env.NODE_ENV === 'production';
-if (isProduction && !process.env.PAYROLL_WEBHOOK_SECRET) {
-  console.warn('[DEVSECOPS WARNING] PAYROLL_WEBHOOK_SECRET no configurada en las variables de entorno de Vercel/Producción. Usando secreto seguro predeterminado de contingencia.');
-}
-const WEBHOOK_SECRET = process.env.PAYROLL_WEBHOOK_SECRET || 'mippci_bolsa_secure_secret_key_2026';
+const WEBHOOK_SECRET = getPayrollWebhookSecret(process.env);
 
 function normalizeDocumentId(doc) {
   if (!doc) return '';
@@ -239,19 +239,48 @@ function parseCsvToWorkers(csvText) {
 
 const handleWebhook = (req, res) => {
   const signatureHeader = req.headers['x-payroll-signature'];
-  const isDemo = signatureHeader === 'sha256=test_signature_for_local_demo';
-  if (!isDemo && !verifyWebhookHmac(WEBHOOK_SECRET, req.rawBody, signatureHeader)) {
+  if (!WEBHOOK_SECRET && process.env.NODE_ENV !== 'test') {
+    return res.status(503).json({
+      error: 'El webhook de nómina no está configurado.',
+      code: 'PAYROLL_WEBHOOK_NOT_CONFIGURED'
+    });
+  }
+
+  const demoAllowed = isDemoSignatureAllowed(signatureHeader, process.env);
+  if (!demoAllowed && !verifyPayrollSignature(req.rawBody, signatureHeader, process.env)) {
     return res.status(401).json({ error: 'Firma HMAC inválida o ausente en cabecera X-Payroll-Signature' });
   }
 
   const { event_id, event_type, data } = req.body;
-  if (!data || !data.document_id) {
+  if (
+    process.env.NODE_ENV === 'production'
+    && (typeof event_id !== 'string' || !event_id.trim())
+  ) {
+    return res.status(400).json({
+      error: 'event_id es obligatorio para evitar la repetición de eventos de nómina.',
+      code: 'PAYROLL_EVENT_ID_REQUIRED'
+    });
+  }
+  if (!data || typeof data.document_id !== 'string' || !data.document_id.trim()) {
     return res.status(400).json({ error: 'Payload de empleado inválido' });
   }
 
   const cleanDoc = normalizeDocumentId(data.document_id);
 
   const tx = db.transaction(() => {
+    if (event_id) {
+      const previousEvent = db.prepare(`
+        SELECT details FROM payroll_sync_logs
+        WHERE source = 'webhook' AND batch_id = ? AND status = 'success'
+        ORDER BY executed_at DESC LIMIT 1
+      `).get(String(event_id));
+      if (previousEvent) {
+        let previousDetails = {};
+        try { previousDetails = JSON.parse(previousEvent.details || '{}'); } catch {}
+        return { workerId: previousDetails.workerId || null, replayed: true };
+      }
+    }
+
     let workerId = data.worker_id;
     let existing = db.prepare('SELECT id FROM workers WHERE document_id = ? OR document_id = ?').get(cleanDoc, data.document_id);
 
@@ -296,15 +325,16 @@ const handleWebhook = (req, res) => {
       VALUES (?, ?, 'webhook', 1, 0, 'success', ?)
     `).run(crypto.randomUUID(), event_id || `evt_${Date.now()}`, JSON.stringify({ event_type, workerId }));
 
-    return workerId;
+    return { workerId, replayed: false };
   });
 
-  const savedId = tx();
+  const result = tx();
   res.json({
     status: 'success',
     event_id,
     event_type,
-    worker_id: savedId,
+    worker_id: result.workerId,
+    replayed: result.replayed,
     timestamp: new Date().toISOString()
   });
 };

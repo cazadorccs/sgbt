@@ -262,6 +262,7 @@ const deliverManualCombos = async (req, res) => {
         entitlement_id: item.entitlement_id,
         worker_id: worker.id,
         combo_id: item.combo_id,
+        campaign_id: campaignId,
         verification_method: 'manual_rrhh',
         delivered_at: new Date().toISOString()
       })));
@@ -526,58 +527,15 @@ const getTodayStatsAndRecent = async (req, res) => {
             filters: (q) => q.gte('delivered_at', startOfCampVzlaUtc)
           });
           const remoteDeliveries = await Promise.race([queryPromise, timeoutPromise]);
-          if (Array.isArray(remoteDeliveries) && remoteDeliveries.length > 0) {
-            const remoteIds = new Set(remoteDeliveries.map(d => d.id));
-            const localDeliveries = db.prepare('SELECT id, entitlement_id FROM deliveries').all();
-            for (const loc of localDeliveries) {
-              if (!remoteIds.has(loc.id)) {
-                db.prepare('DELETE FROM deliveries WHERE id = ?').run(loc.id);
-                if (loc.entitlement_id) {
-                  db.prepare("UPDATE daily_entitlements SET status = 'pending' WHERE id = ?").run(loc.entitlement_id);
-                }
-              }
-            }
-
-            const insRemoteDelivery = db.prepare(`
-              INSERT OR IGNORE INTO deliveries (
-                id, entitlement_id, worker_id, distribution_point_id, delivered_by_user_id,
-                verification_method, signature_proof, challenge_nonce, is_offline_sync, delivered_at, campaign_id
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `);
-            const markClaimedStmt = db.prepare("UPDATE daily_entitlements SET status = 'claimed' WHERE id = ?");
-            const syncTx = db.transaction((list) => {
-              for (const d of list) {
-                insRemoteDelivery.run(
-                  d.id,
-                  d.entitlement_id,
-                  d.worker_id,
-                  d.distribution_point_id,
-                  d.delivered_by_user_id,
-                  d.verification_method || 'passkey_qr',
-                  d.signature_proof,
-                  d.challenge_nonce,
-                  d.is_offline_sync ? 1 : 0,
-                  d.delivered_at,
-                  d.campaign_id || campId
-                );
-                if (d.entitlement_id) {
-                  markClaimedStmt.run(d.entitlement_id);
-                }
-              }
-            });
-            syncTx(remoteDeliveries);
+          if (Array.isArray(remoteDeliveries)) {
+            const { syncRemoteDeliveries } = require('../services/delivery_hydration.service');
+            syncRemoteDeliveries(db, { ok: true, rows: remoteDeliveries });
           }
         }
       }
     } catch (sbSyncErr) {
       // Ignorar fallback silenciosamente
     }
-
-    // Saneamiento estricto anti-simulaciones:
-    // Eliminar cualquier entrega sintética AUTO_INTEGRITY_SYNC si existiera en SQLite
-    try {
-      db.prepare("DELETE FROM deliveries WHERE signature_proof = 'AUTO_INTEGRITY_SYNC'").run();
-    } catch (cleanErr) {}
 
     const totalWorkers = db.prepare("SELECT COUNT(*) as c FROM workers WHERE status = 'active' AND document_id NOT IN ('V-99995001', 'V-18456123', 'V-11123987', 'V-00000000', '00000000', '')").get().c;
 
@@ -696,7 +654,22 @@ const getTodayStatsAndRecent = async (req, res) => {
 const resetDeliveriesAction = async (req, res) => {
   const { key, pin, password } = req.body || {};
   const providedKey = String(key || pin || password || '').trim();
-  const configuredSecret = (process.env.SYSTEM_RESET_SECRET || '0578').trim();
+  const configuredSecret = String(
+    process.env.SYSTEM_RESET_SECRET
+    || (process.env.NODE_ENV === 'test' ? '0578' : '')
+  ).trim();
+
+  if (
+    !configuredSecret
+    || process.env.ALLOW_DESTRUCTIVE_DELIVERY_RESET !== 'true'
+    || (process.env.NODE_ENV === 'production' && (configuredSecret.length < 16 || configuredSecret === '0578'))
+  ) {
+    return res.status(503).json({
+      success: false,
+      error: 'El reinicio destructivo de entregas está deshabilitado. Configure una aprobación operativa explícita.',
+      code: 'DELIVERY_RESET_DISABLED'
+    });
+  }
 
   if (!providedKey || providedKey !== configuredSecret) {
     return res.status(403).json({
@@ -706,7 +679,7 @@ const resetDeliveriesAction = async (req, res) => {
   }
 
   try {
-    const result = await resetDeliveriesAndSeedToday();
+    const result = await resetDeliveriesAndSeedToday({ confirmed: true });
     lastSummaryCloudSyncMs = 0;
     try {
       await cache.delPattern('kpis:*');

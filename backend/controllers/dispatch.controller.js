@@ -437,13 +437,14 @@ const atomicClaim = async (req, res) => {
           signature_proof: sig,
           challenge_nonce: nonce,
           combo_id: d.combo_id,
+          campaign_id: campId,
           delivered_at: nowIso
         })));
       } catch (cloudErr) {
         console.warn('[ATOMIC DISPATCH CLOUD PERSIST WARN]', cloudErr.message);
       }
 
-      console.log(`⚡ [ATOMIC DISPATCH SUCCESS] Retiro Totalizado completado para ${worker ? worker.full_name : wid} (${deliveredCombos.length} combos en 1 transacción SQL)`);
+      console.log(`⚡ [ATOMIC DISPATCH SUCCESS] Retiro totalizado para trabajador ${String(wid).slice(0, 8)}… (${deliveredCombos.length} combos)`);
 
       const totalToastMsg = `🎉 ¡RETIRO ÚNICO TOTALIZADO APROBADO! Se despacharon con éxito todos sus combos asignados (${deliveredCombos.length} de ${deliveredCombos.length}).`;
 
@@ -543,6 +544,7 @@ const atomicClaim = async (req, res) => {
         signature_proof: sig,
         challenge_nonce: nonce,
         combo_id: targetEnt.combo_id,
+        campaign_id: campId,
         delivered_at: nowIso
       }]);
     } catch (cloudErr) {

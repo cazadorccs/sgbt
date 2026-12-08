@@ -103,6 +103,7 @@ async function registerPasskeyCredential({ worker_id, credential, device_name })
 
   // Asignar beneficio para la jornada de hoy de forma automática si no posee
   const today = new Date().toISOString().split('T')[0];
+  const activeCampaign = db.prepare("SELECT id FROM delivery_campaigns WHERE status = 'en_curso' LIMIT 1").get();
   let ent = db.prepare('SELECT id FROM daily_entitlements WHERE worker_id = ? AND valid_date = ? LIMIT 1').get(worker_id, today);
   if (!ent) {
     try {
@@ -110,9 +111,9 @@ async function registerPasskeyCredential({ worker_id, credential, device_name })
       const wShift = db.prepare('SELECT shift FROM workers WHERE id = ?').get(worker_id)?.shift || 'jornada_continua';
       const newEntId = crypto.randomUUID();
       db.prepare(`
-        INSERT OR IGNORE INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status)
-        VALUES (?, ?, ?, ?, ?, 'pending')
-      `).run(newEntId, worker_id, defaultCombo, today, wShift);
+        INSERT OR IGNORE INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status, campaign_id)
+        VALUES (?, ?, ?, ?, ?, 'pending', ?)
+      `).run(newEntId, worker_id, defaultCombo, today, wShift, activeCampaign?.id || null);
       ent = { id: newEntId };
     } catch (e) {}
   }

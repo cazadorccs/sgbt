@@ -4,11 +4,23 @@
 const crypto = require('crypto');
 const { db } = require('../db');
 
+function requireDemoMode(res) {
+  const isEnabled = process.env.NODE_ENV === 'test'
+    || Boolean(db.prepare("SELECT is_demo_mode FROM tenant_settings WHERE id = 'current_tenant'").get()?.is_demo_mode);
+  if (isEnabled) return true;
+  res.status(403).json({
+    error: 'El simulador solo está disponible cuando el modo demostración está activo.',
+    code: 'SIMULATION_DISABLED'
+  });
+  return false;
+}
+
 /**
  * Obtiene los primeros 100 trabajadores activos para la simulación
  */
 const getSimulationWorkers = (req, res) => {
   try {
+    if (!requireDemoMode(res)) return;
     const today = new Date().toISOString().split('T')[0];
 
     // Obtener los primeros 100 trabajadores activos de la nómina
@@ -95,6 +107,7 @@ const dispatchStep = async (req, res) => {
   const targetStation = station || 'all';
 
   try {
+    if (!requireDemoMode(res)) return;
     const worker = db.prepare(`
       SELECT w.id, w.document_id, w.full_name, w.worker_type, COALESCE(d.name, 'Nómina Central') as department_name
       FROM workers w
@@ -155,9 +168,9 @@ const dispatchStep = async (req, res) => {
     const deliveryId = crypto.randomUUID();
     const nowIso = new Date().toISOString();
     const nonce = crypto.randomBytes(8).toString('hex');
-    const signatureProof = crypto.createHash('sha256')
+    const signatureProof = `SIMULATION:${crypto.createHash('sha256')
       .update(`${deliveryId}:${worker.document_id}:${combo.id}:${nowIso}:${nonce}`)
-      .digest('hex');
+      .digest('hex')}`;
 
     const overrideReason = isSupervisorMethod
       ? 'Contingencia Supervisor MIPPCI (Excepción 1 de 10)'
@@ -219,43 +232,23 @@ const dispatchStep = async (req, res) => {
  */
 const resetSimulation100 = (req, res) => {
   try {
-    const todayUtc = new Date().toISOString().split('T')[0];
-    const todayVzla = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
-
-    const workers = db.prepare(`
-      SELECT id FROM workers 
-      WHERE status = 'active' AND document_id NOT IN ('V-00000000', '00000000', '')
-      ORDER BY document_id ASC LIMIT 100
+    if (!requireDemoMode(res)) return;
+    const simulatedRows = db.prepare(`
+      SELECT id, entitlement_id
+      FROM deliveries
+      WHERE signature_proof LIKE 'SIMULATION:%'
+         OR override_reason = 'Simulador Dual P2P (Beneficiario / Mesa)'
     `).all();
-
-    const workerIds = workers.map(w => w.id);
-    let resetCount = 0;
-
-    const tx = db.transaction(() => {
-      for (const wId of workerIds) {
-        // Eliminar entregas simuladas de hoy
-        const delRes = db.prepare(`
-          DELETE FROM deliveries 
-          WHERE worker_id = ? 
-            AND (
-              date(delivered_at) IN (?, ?)
-              OR override_reason LIKE '%Simulador Dual%'
-              OR override_reason LIKE '%Contingencia Supervisor%'
-            )
-        `).run(wId, todayUtc, todayVzla);
-
-        // Revertir entitlements a pending
-        db.prepare(`
-          UPDATE daily_entitlements 
-          SET status = 'pending' 
-          WHERE worker_id = ? AND valid_date IN (?, ?)
-        `).run(wId, todayUtc, todayVzla);
-
-        if (delRes.changes > 0) resetCount += delRes.changes;
+    const resetCount = simulatedRows.length;
+    const tx = db.transaction(rows => {
+      for (const row of rows) {
+        db.prepare('DELETE FROM deliveries WHERE id = ?').run(row.id);
+        if (row.entitlement_id) {
+          db.prepare("UPDATE daily_entitlements SET status = 'pending' WHERE id = ?").run(row.entitlement_id);
+        }
       }
     });
-
-    tx();
+    tx(simulatedRows);
 
     res.json({
       success: true,
