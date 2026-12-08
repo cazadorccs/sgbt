@@ -430,6 +430,24 @@
         <button id="btnBuscarTrabajador">Buscar Funcionario</button>
       </div>
 
+      <!-- Nueva modalidad: identificar por huella y aprobar/descontar sin cédula -->
+      <div id="fingerprintBlock" style="margin-top: 1.25rem; padding-top: 1rem; border-top: 1px dashed #334155;">
+        <button type="button" id="btnFingerprintStart" class="btn-secundario"
+          style="margin-top: 0; font-size: 0.9rem;">🖐️ Entregar con huella</button>
+        <div id="fingerprintStatus" style="display: none; margin-top: 0.6rem; font-size: 0.8rem; color: #94a3b8; text-align: center;"></div>
+        <div id="fingerprintWorker" class="worker-info hidden" style="margin-top: 0.75rem;">
+          <div class="worker-name" id="fpNombre"></div>
+          <div class="worker-doc" id="fpDocumento"></div>
+          <div class="worker-dept" id="fpDepartamento"></div>
+          <div style="margin-top: 0.5rem;" id="fpPendientes"></div>
+        </div>
+        <div id="fingerprintActions" class="hidden" style="margin-top: 0.75rem;">
+          <button type="button" class="aprobar" id="btnFingerprintApprove">✓ Aprobar y descontar</button>
+          <button type="button" id="btnFingerprintCancel" class="btn-secundario"
+            style="margin-top: 0.5rem; font-size: 0.8rem; padding: 0.45rem 0.75rem;">Cancelar</button>
+        </div>
+      </div>
+
       <!-- Info del trabajador encontrado (oculta hasta buscar) -->
       <div class="worker-info hidden" id="infoTrabajador">
         <div class="worker-name" id="nombreTrabajador"></div>
@@ -494,11 +512,7 @@
     function setText(id, txt) {
       const el = $(id);
       if (!el) return;
-      if (typeof txt === 'string' && (txt.includes('<') || txt.includes('>'))) {
-        el.innerHTML = txt;
-      } else {
-        el.textContent = txt;
-      }
+      el.textContent = txt === null || txt === undefined ? '' : String(txt);
     }
 
     function mostrarAlerta(id, texto, tipo = 'error') {
@@ -880,6 +894,7 @@
           } catch (e) { }
           hide('panelLogin');
           show('panelDespacho');
+          resetFingerprintFlow();
           setText('nombreTrabajador', '');
           setText('docTrabajador', '');
           setText('deptoTrabajador', '');
@@ -943,6 +958,7 @@
       const cedula = $('inputCedulaTrabajador').value.trim();
       if (!cedula) { mostrarAlerta('msgErrorDespacho', 'Ingrese la cédula del funcionario'); return; }
       limpiarAlertas();
+      resetFingerprintFlow();
       const btn = $('btnBuscarTrabajador');
       btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Buscando...';
 
@@ -1127,6 +1143,145 @@
       }
     }
 
+    // ============================================================================
+    // ENTREGA POR HUELLA (ZK4500) - Identificacion sin cedula
+    // ============================================================================
+    let fingerprintChallenge = null;
+    let fingerprintWorker = null;
+
+    function setFingerprintStatus(text, isError = false) {
+      const el = $('fingerprintStatus');
+      if (!el) return;
+      if (!text) {
+        el.style.display = 'none';
+        el.textContent = '';
+        return;
+      }
+      el.style.display = 'block';
+      el.style.color = isError ? '#fca5a5' : '#94a3b8';
+      el.textContent = text;
+    }
+
+    function resetFingerprintFlow() {
+      fingerprintChallenge = null;
+      fingerprintWorker = null;
+      hide('fingerprintWorker');
+      hide('fingerprintActions');
+      setFingerprintStatus('');
+      const btn = $('btnFingerprintStart');
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '🖐️ Entregar con huella';
+      }
+    }
+
+    async function iniciarIdentificacionHuella() {
+      if (!navigator.onLine) {
+        mostrarAlerta('msgErrorDespacho', 'La entrega por huella requiere conexión con el servidor del lector.');
+        return;
+      }
+
+      // Evitar mezclar el flujo biometrico con una busqueda por cedula pendiente
+      currentWorker = null;
+      hide('infoTrabajador');
+      hide('btnAprobarContainer');
+      show('btnBuscarContainer');
+      resetFingerprintFlow();
+
+      const btn = $('btnFingerprintStart');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner"></span>Coloque el dedo...';
+      }
+      setFingerprintStatus('Coloque el dedo sobre el sensor ZK4500...');
+
+      try {
+        const res = await apiRequest(`${API_BASE}/api/v1/fingerprint/identify`, {
+          method: 'POST',
+          body: JSON.stringify({})
+        }, 30000);
+
+        if (!res.matched || !res.worker) {
+          setFingerprintStatus(res.error || 'Huella no reconocida.', true);
+          return;
+        }
+
+        fingerprintWorker = res.worker;
+        fingerprintChallenge = res.challenge_id || null;
+
+        setText('fpNombre', res.worker.full_name);
+        setText('fpDocumento', res.worker.document_id);
+        setText('fpDepartamento', res.worker.department_name || 'Sin Dirección');
+
+        const rawPending = Number((res.summary && res.summary.pending_combos) || 0);
+        const pend = Number.isFinite(rawPending) ? rawPending : 0;
+        const estado = $('fpPendientes');
+        if (estado) {
+          estado.className = pend > 0 ? 'badge-queue' : 'entregado-badge';
+          estado.textContent = pend > 0
+            ? `📦 ${pend} combo(s) pendiente(s) por descontar`
+            : '✓ Sin combos pendientes hoy';
+        }
+
+        show('fingerprintWorker');
+        if (res.challenge_id && pend > 0) {
+          show('fingerprintActions');
+          setFingerprintStatus('Huella reconocida. Confirme la entrega.');
+        } else {
+          hide('fingerprintActions');
+          setFingerprintStatus('Huella reconocida, pero no hay combos pendientes para descontar.');
+        }
+      } catch (err) {
+        setFingerprintStatus(err.message, true);
+        mostrarAlerta('msgErrorDespacho', err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '🖐️ Entregar con huella';
+        }
+      }
+    }
+
+    async function aprobarEntregaHuella() {
+      if (!fingerprintChallenge) return;
+
+      const btn = $('btnFingerprintApprove');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner"></span>Aprobando...';
+      }
+
+      try {
+        const res = await apiRequest(`${API_BASE}/api/v1/fingerprint/deliver`, {
+          method: 'POST',
+          body: JSON.stringify({ challenge_id: fingerprintChallenge })
+        }, 15000);
+
+        if (res.success) {
+          mostrarAlerta('msgExito', res.message, 'success');
+          const deliveredWorkerId = (res.worker && res.worker.id) || (fingerprintWorker && fingerprintWorker.id);
+          resetFingerprintFlow();
+          if (deliveredWorkerId) {
+            try { await OperatorDB.marcarEntregadoEnPadron(deliveredWorkerId); } catch (e) { }
+          }
+          if (navigator.onLine) sincronizarColaOffline().catch(() => { });
+        } else {
+          mostrarAlerta('msgErrorDespacho', res.error || 'Error al procesar la entrega.');
+        }
+      } catch (err) {
+        mostrarAlerta('msgErrorDespacho', err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '✓ Aprobar y descontar';
+        }
+      }
+    }
+
+    $('btnFingerprintStart')?.addEventListener('click', iniciarIdentificacionHuella);
+    $('btnFingerprintApprove')?.addEventListener('click', aprobarEntregaHuella);
+    $('btnFingerprintCancel')?.addEventListener('click', resetFingerprintFlow);
+
     $('btnAprobarEntrega').addEventListener('click', async () => {
       if (!currentWorker) return;
       limpiarAlertas();
@@ -1194,6 +1349,7 @@
       localStorage.removeItem(TOKEN_KEY);
       currentOperador = null;
       currentWorker = null;
+      resetFingerprintFlow();
       hide('panelDespacho');
       show('panelLogin');
       $('inputOperadorCedula').value = '';
