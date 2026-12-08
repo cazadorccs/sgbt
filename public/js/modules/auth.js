@@ -767,11 +767,7 @@ window.registerPlatformBiometrics = registerPlatformBiometrics;
 function showLoginAlert(msg) {
   const alertBox = document.getElementById('loginAlertBox');
   if (alertBox) {
-    if (typeof msg === 'string' && (msg.includes('<') || msg.includes('&'))) {
-      alertBox.innerHTML = msg;
-    } else {
-      alertBox.textContent = msg;
-    }
+    alertBox.textContent = msg === null || msg === undefined ? '' : String(msg).replace(/<br\s*\/?>/gi, '\n');
     alertBox.style.display = 'block';
   }
 }
@@ -974,7 +970,7 @@ async function executeAdminLogin(identifier, secret) {
       console.warn(`[CLIENT AUTH] ❌ Acceso administrativo denegado:`, data.error);
       let alertMsg = data.error || 'Credenciales administrativas inválidas.';
       if (typeof alertMsg === 'string' && alertMsg.includes('contraseña de beneficiario')) {
-        alertMsg = '🛡️ Clave o PIN administrativo incorrecto.<br><small style="display:inline-block; margin-top:0.35rem;">Para ingresar a la consola administrativa (/coseg) debe ingresar su PIN de Seguridad Administrativa. La contraseña de carnet no autoriza el acceso a la consola.</small>';
+        alertMsg = '🛡️ Clave o PIN administrativo incorrecto. Para ingresar a la consola administrativa (/coseg), use su PIN de Seguridad Administrativa. La contraseña de carnet no autoriza el acceso.';
       }
       showLoginAlert(alertMsg);
       playAudioFeedback('error');
@@ -1032,7 +1028,7 @@ function triggerOneClickPasskeyOnboarding(user, onboardingToken) {
         Activación de Passkey en 1 Clic
       </h3>
       <p style="font-size: 0.82rem; color: #94a3b8; margin: 0 0 1rem 0; line-height: 1.4;">
-        Bienvenido(a) <strong>${user.full_name}</strong>. Para retirar tus víveres y proteínas sin contraseñas, activa tu llave biométrica en 5 segundos con el sensor de tu móvil (Huella o Face ID).
+         Bienvenido(a) <strong>${window.escapeHTML ? window.escapeHTML(user.full_name) : ''}</strong>. Para retirar tus víveres y proteínas sin contraseñas, activa tu llave biométrica en 5 segundos con el sensor de tu móvil (Huella o Face ID).
       </p>
 
       <div id="onboardingStatusBox" style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 8px; padding: 0.75rem; font-size: 0.78rem; color: #38bdf8; margin-bottom: 1.25rem;">
@@ -1070,7 +1066,7 @@ function triggerOneClickPasskeyOnboarding(user, onboardingToken) {
         workerEmail: user.email,
         workerName: user.full_name,
         statusCallback: (msg) => {
-          if (statusBox) statusBox.innerHTML = `<span>${msg}</span>`;
+          if (statusBox) statusBox.textContent = String(msg || '');
         }
       });
 
@@ -1099,7 +1095,7 @@ function triggerOneClickPasskeyOnboarding(user, onboardingToken) {
       console.error('Error auto-enrolando passkey:', err);
       if (statusBox) {
         statusBox.style.color = '#f87171';
-        statusBox.innerHTML = `<span>❌ Error: ${err.message || 'No se pudo vincular'}</span>`;
+        statusBox.textContent = `❌ Error: ${err.message || 'No se pudo vincular'}`;
       }
       playAudioFeedback('error');
       btnConfirm.disabled = false;
@@ -1197,8 +1193,12 @@ window.applyUserSession = function(user, targetMode) {
     : nameParts[0].substring(0, 2).toUpperCase();
 
   if (avatarCircle) {
-    if (user.avatar_url && String(user.avatar_url).startsWith('data:image')) {
-      avatarCircle.innerHTML = `<img src="${user.avatar_url}" alt="${user.full_name}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block;">`;
+    if (user.avatar_url && /^data:image\/(?:png|jpeg|webp);base64,/i.test(String(user.avatar_url))) {
+      const img = document.createElement('img');
+      img.src = user.avatar_url;
+      img.alt = String(user.full_name || '');
+      img.style.cssText = 'width:100%;height:100%;border-radius:50%;object-fit:cover;display:block';
+      avatarCircle.replaceChildren(img);
       avatarCircle.style.overflow = 'hidden';
       avatarCircle.style.padding = '0';
     } else {
@@ -1209,8 +1209,12 @@ window.applyUserSession = function(user, targetMode) {
   }
 
   if (dropdownAvatar) {
-    if (user.avatar_url && String(user.avatar_url).startsWith('data:image')) {
-      dropdownAvatar.innerHTML = `<img src="${user.avatar_url}" alt="${user.full_name}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block;">`;
+    if (user.avatar_url && /^data:image\/(?:png|jpeg|webp);base64,/i.test(String(user.avatar_url))) {
+      const img = document.createElement('img');
+      img.src = user.avatar_url;
+      img.alt = String(user.full_name || '');
+      img.style.cssText = 'width:100%;height:100%;border-radius:50%;object-fit:cover;display:block';
+      dropdownAvatar.replaceChildren(img);
       dropdownAvatar.style.overflow = 'hidden';
       dropdownAvatar.style.padding = '0';
     } else {
@@ -1222,8 +1226,12 @@ window.applyUserSession = function(user, targetMode) {
 
   const workerHeaderAvatar = document.getElementById('workerHeaderAvatar');
   if (workerHeaderAvatar) {
-    if (user.avatar_url && String(user.avatar_url).startsWith('data:image')) {
-      workerHeaderAvatar.innerHTML = `<img src="${user.avatar_url}" alt="Foto de perfil" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block;">`;
+    if (user.avatar_url && /^data:image\/(?:png|jpeg|webp);base64,/i.test(String(user.avatar_url))) {
+      const img = document.createElement('img');
+      img.src = user.avatar_url;
+      img.alt = 'Foto de perfil';
+      img.style.cssText = 'width:100%;height:100%;border-radius:50%;object-fit:cover;display:block';
+      workerHeaderAvatar.replaceChildren(img);
     } else {
       workerHeaderAvatar.textContent = initials;
     }

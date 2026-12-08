@@ -3,6 +3,11 @@
 // ============================================================================
 
 let parsedCsvWorkers = [];
+const escapePayrollHTML = value => window.escapeHTML
+  ? window.escapeHTML(value)
+  : String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
 
 window.setupPayrollSimulator = function() {
   const logsConsole = document.getElementById('payrollLogsConsole');
@@ -136,7 +141,7 @@ window.setupPayrollSimulator = function() {
         if (csvPreview) csvPreview.style.display = 'block';
         if (csvStatsText) {
           csvStatsText.innerHTML = `
-            <strong>Archivo Excel:</strong> ${file.name} (${(file.size / 1024).toFixed(1)} KB)<br>
+            <strong>Archivo Excel:</strong> ${escapePayrollHTML(file.name)} (${(file.size / 1024).toFixed(1)} KB)<br>
             <strong>Formato:</strong> Hoja de cálculo Excel (.xlsx / .xls) oficial MIPPCI<br>
             <strong>Lector:</strong> Motor SheetJS activo en backend (Columnas: CÉDULA, NOMBRES Y APELLIDOS, UNIDAD, CARGO, FECHA DE INGRESO).<br>
             <strong>Estado:</strong> Los nuevos beneficiarios ingresarán en estado <code>precargado</code>.
@@ -160,7 +165,7 @@ window.setupPayrollSimulator = function() {
         if (csvPreview) csvPreview.style.display = 'block';
         if (csvStatsText) {
           csvStatsText.innerHTML = `
-            <strong>Archivo CSV:</strong> ${file.name} (${(file.size / 1024).toFixed(1)} KB)<br>
+            <strong>Archivo CSV:</strong> ${escapePayrollHTML(file.name)} (${(file.size / 1024).toFixed(1)} KB)<br>
             <strong>Registros detectados:</strong> ${rowCount} trabajadores listos para ingesta.<br>
             <strong>Encabezado:</strong> <code style="font-size:0.68rem; color:#38bdf8;">${lines[0].substring(0, 70)}...</code>
           `;
@@ -477,11 +482,11 @@ window.setupWorkerManagement = function() {
       if (!previewBody) return;
       const tr = document.createElement('tr');
       tr.innerHTML = `
-        <td><strong>${w.document_id}</strong></td>
-        <td>${w.full_name}</td>
-        <td><span class="ente-badge-pill">${w.ente || 'MIPPCI'}</span></td>
-        <td>${w.department_name || 'Sin Asignar'}</td>
-        <td>${w.worker_type || 'activo'}</td>
+        <td><strong>${escapePayrollHTML(w.document_id)}</strong></td>
+        <td>${escapePayrollHTML(w.full_name)}</td>
+        <td><span class="ente-badge-pill">${escapePayrollHTML(w.ente || 'MIPPCI')}</span></td>
+        <td>${escapePayrollHTML(w.department_name || 'Sin Asignar')}</td>
+        <td>${escapePayrollHTML(w.worker_type || 'activo')}</td>
       `;
       previewBody.appendChild(tr);
     });
@@ -498,20 +503,20 @@ window.setupWorkerManagement = function() {
           card.style.cssText = 'background: #ffffff; border: 1px solid #fcd34d; border-radius: 6px; padding: 0.55rem 0.7rem; font-size: 0.75rem;';
           const optionsHtml = (dw.records || []).map((rec, rIdx) => `
             <label style="display: flex; align-items: flex-start; gap: 0.4rem; margin-top: 0.3rem; cursor: pointer;">
-              <input type="radio" name="dup_res_${dw.document_id}" value="${rec.index}" ${rec.is_preserved ? 'checked' : ''} style="margin-top: 0.15rem;" />
+              <input type="radio" name="dup_res_${escapePayrollHTML(dw.document_id)}" value="${Number(rec.index) || 0}" ${rec.is_preserved ? 'checked' : ''} style="margin-top: 0.15rem;" />
               <span>
                 <strong>Registro ${rIdx + 1} (Fila ${rec.row_number}):</strong>
-                <span class="ente-badge-pill" style="font-size: 0.68rem; padding: 0.08rem 0.4rem;">${rec.ente}</span>
-                ${rec.full_name} — <em>Depto:</em> ${rec.department_name || '(Vacía)'}${rec.job_title ? ` — <em>Cargo:</em> ${rec.job_title}` : ''}
+                <span class="ente-badge-pill" style="font-size: 0.68rem; padding: 0.08rem 0.4rem;">${escapePayrollHTML(rec.ente)}</span>
+                ${escapePayrollHTML(rec.full_name)} — <em>Depto:</em> ${escapePayrollHTML(rec.department_name || '(Vacía)')}${rec.job_title ? ` — <em>Cargo:</em> ${escapePayrollHTML(rec.job_title)}` : ''}
               </span>
             </label>
           `).join('');
 
           card.innerHTML = `
-            <div style="font-weight: 700; color: #92400e;">⚠️ Cédula Duplicada: ${dw.document_id} (${dw.occurrences_count} ocurrencias)</div>
+            <div style="font-weight: 700; color: #92400e;">⚠️ Cédula Duplicada: ${escapePayrollHTML(dw.document_id)} (${Number(dw.occurrences_count) || 0} ocurrencias)</div>
             ${optionsHtml}
           `;
-          card.querySelectorAll(`input[name="dup_res_${dw.document_id}"]`).forEach(radio => {
+          card.querySelectorAll('input[type="radio"]').forEach(radio => {
             radio.addEventListener('change', (ev) => {
               duplicateResolutionsMap[dw.document_id] = parseInt(ev.target.value, 10);
             });

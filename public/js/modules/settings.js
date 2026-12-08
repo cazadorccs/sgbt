@@ -338,8 +338,8 @@ window.initSetupWizard = function() {
             </label>
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
-            <input type="text" class="form-input w-input-mesa-name" data-index="${idx}" value="${m.mesa_name}" placeholder="Nombre de Mesa" />
-            <input type="text" class="form-input w-input-combo-name" data-index="${idx}" value="${m.name}" placeholder="Nombre del Combo" />
+            <input type="text" class="form-input w-input-mesa-name" data-index="${idx}" value="${window.escapeHTML(m.mesa_name || '')}" placeholder="Nombre de Mesa" />
+            <input type="text" class="form-input w-input-combo-name" data-index="${idx}" value="${window.escapeHTML(m.name || '')}" placeholder="Nombre del Combo" />
           </div>
         </div>
       `;
@@ -423,6 +423,8 @@ window.initSetupWizard = function() {
   document.getElementById('btnWizardPrev-5')?.addEventListener('click', () => renderWizardStep(4));
 
   document.getElementById('btnExecuteSetupFinal')?.addEventListener('click', async () => {
+    const setupSecret = window.prompt('Ingrese la clave de inicialización configurada por el administrador del sistema. En desarrollo local puede dejarla vacía.');
+    if (setupSecret === null) return;
     const adminDoc = document.getElementById('wAdminDocInput')?.value.trim();
     const adminName = document.getElementById('wAdminNameInput')?.value.trim();
     const adminEmail = document.getElementById('wAdminEmailInput')?.value.trim();
@@ -438,6 +440,7 @@ window.initSetupWizard = function() {
 
     try {
       const data = await API.post('/api/v1/setup/initialize', {
+        setup_secret: setupSecret,
         admin: { document_id: adminDoc, full_name: adminName, email: adminEmail, phone_number: adminPhone },
         tenant: { entity_name: tenantName, entity_short_name: tenantShort, slogan: tenantSlogan, primary_color: tenantColor },
         distribution_point: { name: pointName, location_code: pointCode },

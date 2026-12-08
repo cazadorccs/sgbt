@@ -546,7 +546,7 @@
               </span>
             </td>
             <td style="padding: 0.5rem 0.75rem; text-align: center;">
-              <button class="btn btn-outline" onclick="window.MinisterialAudit.openRezagadoNotice('${docId}', '${window.escapeHtml(w.full_name)}', '${window.escapeHtml(w.department_name || '')}')" style="padding: 0.2rem 0.5rem; font-size: 0.68rem; border-color: #f59e0b; color: #d97706;" title="Generar Citación RRHH">
+              <button class="btn btn-outline" data-document-id="${window.escapeHtml(docId)}" data-worker-name="${window.escapeHtml(w.full_name)}" data-department-name="${window.escapeHtml(w.department_name || '')}" onclick="window.MinisterialAudit.openRezagadoNotice(this.dataset.documentId, this.dataset.workerName, this.dataset.departmentName)" style="padding: 0.2rem 0.5rem; font-size: 0.68rem; border-color: #f59e0b; color: #d97706;" title="Generar Citación RRHH">
                 📢 Notificar
               </button>
             </td>
@@ -823,14 +823,12 @@
     },
 
     printActa() {
-      const token = sessionStorage.getItem('sgbt_session_token') || localStorage.getItem('sgbt_session_token') || '';
       const actaId = this.currentActaId || 'latest';
-      window.open(`/api/v1/audit/ministerial/acta/${encodeURIComponent(actaId)}/print?session_token=${encodeURIComponent(token)}`, '_blank');
+      window.open(`/api/v1/audit/ministerial/acta/${encodeURIComponent(actaId)}/print`, '_blank');
     },
 
     printActaDirect(actaId) {
-      const token = sessionStorage.getItem('sgbt_session_token') || localStorage.getItem('sgbt_session_token') || '';
-      window.open(`/api/v1/audit/ministerial/acta/${encodeURIComponent(actaId || 'latest')}/print?session_token=${encodeURIComponent(token)}`, '_blank');
+      window.open(`/api/v1/audit/ministerial/acta/${encodeURIComponent(actaId || 'latest')}/print`, '_blank');
     },
 
     async viewProvisionalActa() {
@@ -957,8 +955,7 @@
     },
 
     printProvisionalActa() {
-      const token = sessionStorage.getItem('sgbt_session_token') || localStorage.getItem('sgbt_session_token') || '';
-      window.open(`/api/v1/audit/ministerial/acta-provisional/print?session_token=${encodeURIComponent(token)}`, '_blank');
+      window.open('/api/v1/audit/ministerial/acta-provisional/print', '_blank');
     },
 
     async verifyBeneficiaryMerkle(docId) {

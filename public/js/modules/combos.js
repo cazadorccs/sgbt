@@ -9,6 +9,11 @@ let cachedCampaignsList = [];
 let currentCombosGrouping = 'campaign'; // 'campaign' | 'flat'
 let currentCombosCampaignFilter = 'all'; // 'all' | 'unassigned' | <uuid>
 let currentCombosSortOrder = 'campaign_desc';
+const escapeCampaignHTML = value => window.escapeHTML
+  ? window.escapeHTML(value)
+  : String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
 
 window.populateComboCampaignModalSelect = async function(selectedId = '') {
   const select = document.getElementById('comboCampaignSelect');
@@ -132,11 +137,11 @@ function buildComboCardElement(c) {
     ? `<div style="margin: 0.6rem 0; font-size: 0.76rem; color: #334155; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.5rem 0.75rem;">
          <strong style="color: #0284c7; display: block; margin-bottom: 0.25rem;">📋 Rubros Incluidos:</strong>
          <ul style="margin: 0; padding-left: 1.1rem; line-height: 1.4;">
-           ${rubros.slice(0, 5).map(item => `<li>${item}</li>`).join('')}
+            ${rubros.slice(0, 5).map(item => `<li>${escapeCampaignHTML(item)}</li>`).join('')}
            ${rubros.length > 5 ? `<li style="color: #64748b; font-style: italic;">... y ${rubros.length - 5} rubros más</li>` : ''}
          </ul>
        </div>`
-    : `<p style="font-size: 0.8rem; color: #64748b; margin-bottom: 0.6rem;">${c.description || 'Sin descripción'}</p>`;
+     : `<p style="font-size: 0.8rem; color: #64748b; margin-bottom: 0.6rem;">${escapeCampaignHTML(c.description || 'Sin descripción')}</p>`;
 
   const isCold = (c.conservation || '').includes('Frío');
 
@@ -153,8 +158,8 @@ function buildComboCardElement(c) {
     const label = isAct ? 'EN CURSO (ACTIVA)' : (isSusp ? 'SUSPENDIDA' : (isSched ? 'PROGRAMADA' : 'FINALIZADA'));
     campaignBadgeHtml = `
       <div style="margin: 0.35rem 0 0.5rem 0; display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; font-size: 0.72rem; background: ${bg}; color: ${color}; border: 1px solid ${border}; padding: 0.25rem 0.55rem; border-radius: 6px; font-weight: 700;">
-        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px;" title="Jornada: ${c.campaign_name}">
-          📅 ${c.campaign_name}
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px;" title="Jornada: ${escapeCampaignHTML(c.campaign_name)}">
+          📅 ${escapeCampaignHTML(c.campaign_name)}
         </span>
         <span style="font-size: 0.65rem; white-space: nowrap;">${dot} ${label}</span>
       </div>
@@ -175,7 +180,7 @@ function buildComboCardElement(c) {
   card.innerHTML = `
     <div class="package-card-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem;">
       <div class="package-card-title">
-        <span style="font-size: 1.05rem; font-weight: 800;">${c.icon || icon} ${c.name}</span>
+        <span style="font-size: 1.05rem; font-weight: 800;">${escapeCampaignHTML(c.icon || icon)} ${escapeCampaignHTML(c.name)}</span>
       </div>
       <div style="display: flex; gap: 0.35rem; align-items: center;">
         <span class="package-card-badge ${tagClass}">${categoryLabel}</span>
@@ -187,7 +192,7 @@ function buildComboCardElement(c) {
     ${campaignBadgeHtml}
     ${c.mesa_name ? `
       <div style="display: flex; gap: 0.35rem; align-items: center; margin: 0.25rem 0 0.5rem 0; flex-wrap: wrap;">
-        <span style="font-size: 0.72rem; font-weight: 800; background: #f1f5f9; color: #1e293b; padding: 0.15rem 0.5rem; border-radius: 4px; border: 1px solid #cbd5e1;">📍 ${c.mesa_name}</span>
+        <span style="font-size: 0.72rem; font-weight: 800; background: #f1f5f9; color: #1e293b; padding: 0.15rem 0.5rem; border-radius: 4px; border: 1px solid #cbd5e1;">📍 ${escapeCampaignHTML(c.mesa_name)}</span>
         <span style="font-size: 0.72rem; font-weight: 700; background: ${isCold ? '#e0f2fe' : '#f0fdf4'}; color: ${isCold ? '#0369a1' : '#166534'}; padding: 0.15rem 0.5rem; border-radius: 4px; border: 1px solid ${isCold ? '#bae6fd' : '#bbf7d0'};">
           ${isCold ? '❄️ Cadena de Frío' : '🌡️ Ambiente'}
         </span>
@@ -199,20 +204,20 @@ function buildComboCardElement(c) {
     
     <!-- BARRA DE GESTIÓN: ACTIVAR/DESACTIVAR, EDITAR Y ELIMINAR -->
     <div class="combo-meta" style="font-size: 0.75rem; border-top: 1px solid #f1f5f9; padding-top: 0.65rem; margin-top: 0.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem;">
-      <span style="color: #64748b; font-size: 0.72rem;">📦 ${c.dietary_info || (c.conservation ? c.conservation : 'Almacén Estándar')}</span>
+      <span style="color: #64748b; font-size: 0.72rem;">📦 ${escapeCampaignHTML(c.dietary_info || (c.conservation ? c.conservation : 'Almacén Estándar'))}</span>
       <div style="display: flex; gap: 0.35rem; align-items: center; margin-left: auto;">
         <!-- BOTÓN ACTIVAR / DESACTIVAR -->
-        <button class="btn btn-outline btn-toggle-combo" data-id="${c.id}" data-name="${c.name}" style="padding: 0.22rem 0.6rem; font-size: 0.72rem; font-weight: 700; border-radius: 6px; ${c.is_active ? 'border-color: #fde047; color: #854d0e; background: #fefce8;' : 'border-color: #86efac; color: #166534; background: #f0fdf4;'}" title="${c.is_active ? 'Desactivar este combo' : 'Activar este combo'}">
+        <button class="btn btn-outline btn-toggle-combo" data-id="${escapeCampaignHTML(c.id)}" data-name="${escapeCampaignHTML(c.name)}" style="padding: 0.22rem 0.6rem; font-size: 0.72rem; font-weight: 700; border-radius: 6px; ${c.is_active ? 'border-color: #fde047; color: #854d0e; background: #fefce8;' : 'border-color: #86efac; color: #166534; background: #f0fdf4;'}" title="${c.is_active ? 'Desactivar este combo' : 'Activar este combo'}">
           ${c.is_active ? '⏸️ Desactivar' : '▶️ Activar'}
         </button>
 
         <!-- BOTÓN EDITAR -->
-        <button class="btn btn-outline btn-edit-combo" data-id="${c.id}" style="padding: 0.22rem 0.6rem; font-size: 0.72rem; font-weight: 700; border-color: #bae6fd; color: #0284c7; background: #f0f9ff; border-radius: 6px;" title="Editar datos y rubros del combo">
+        <button class="btn btn-outline btn-edit-combo" data-id="${escapeCampaignHTML(c.id)}" style="padding: 0.22rem 0.6rem; font-size: 0.72rem; font-weight: 700; border-color: #bae6fd; color: #0284c7; background: #f0f9ff; border-radius: 6px;" title="Editar datos y rubros del combo">
           ✏️ Editar
         </button>
 
         <!-- BOTÓN ELIMINAR -->
-        <button class="btn btn-outline btn-delete-combo" data-id="${c.id}" style="padding: 0.22rem 0.5rem; font-size: 0.72rem; border-color: #fca5a5; color: #dc2626; border-radius: 6px;" title="Eliminar del catálogo">
+        <button class="btn btn-outline btn-delete-combo" data-id="${escapeCampaignHTML(c.id)}" style="padding: 0.22rem 0.5rem; font-size: 0.72rem; border-color: #fca5a5; color: #dc2626; border-radius: 6px;" title="Eliminar del catálogo">
           🗑️
         </button>
       </div>
@@ -468,7 +473,7 @@ window.renderCombosView = function() {
               <span style="font-size: 1.4rem;">📅</span>
               <div>
                 <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                  <h4 style="margin: 0; font-size: 1.05rem; font-weight: 800; color: #0f172a;">${sample.campaign_name || 'Jornada Institucional'}</h4>
+          <h4 style="margin: 0; font-size: 1.05rem; font-weight: 800; color: #0f172a;">${escapeCampaignHTML(sample.campaign_name || 'Jornada Institucional')}</h4>
                   ${statusBadge}
                 </div>
                 ${dateRangeText ? `<div style="font-size: 0.74rem; color: #64748b; margin-top: 0.15rem; font-weight: 600;">${dateRangeText}</div>` : ''}
@@ -870,13 +875,21 @@ window.populateCampaignCombosSelect = async function(selectedId = null) {
     cachedCombosList = combosList;
 
     const isAllFourSelected = !selectedId || selectedId === 'all_four_combos';
-    comboSelect.innerHTML = `
-      <option value="all_four_combos" ${isAllFourSelected ? 'selected' : ''}>✨ Despacho Integral: Cuatro Combos (Víveres, Higiene, Limpieza y Charcutería)</option>
-    `;
+    comboSelect.replaceChildren(new Option(
+      '✨ Despacho Integral: Cuatro Combos (Víveres, Higiene, Limpieza y Charcutería)',
+      'all_four_combos',
+      isAllFourSelected,
+      isAllFourSelected
+    ));
 
     combosList.forEach(cb => {
-      const isSel = (selectedId && cb.id === selectedId) ? 'selected' : '';
-      comboSelect.innerHTML += `<option value="${cb.id}" ${isSel}>${cb.icon || '🍱'} ${cb.name} (${cb.category || 'general'})</option>`;
+      const isSelected = Boolean(selectedId && cb.id === selectedId);
+      comboSelect.appendChild(new Option(
+        `${cb.icon || '🍱'} ${cb.name} (${cb.category || 'general'})`,
+        cb.id,
+        isSelected,
+        isSelected
+      ));
     });
 
     if (selectedId) {
@@ -923,10 +936,10 @@ window.reloadDistributionPoints = async function(selectedId = null) {
     }
 
     cachedDistributionPoints = points;
-    pointSelect.innerHTML = '';
+    pointSelect.replaceChildren();
     points.forEach(p => {
       const isSelected = selectedId ? (p.id === selectedId) : false;
-      pointSelect.innerHTML += `<option value="${p.id}" ${isSelected ? 'selected' : ''}>${p.name} (${p.location_code || 'SEDE'})</option>`;
+      pointSelect.appendChild(new Option(`${p.name} (${p.location_code || 'SEDE'})`, p.id, isSelected, isSelected));
     });
     if (selectedId) pointSelect.value = selectedId;
 
@@ -1012,19 +1025,19 @@ window.renderComboPointsAssignment = function() {
     return `
       <div class="combo-point-row">
         <div class="combo-point-info">
-          <span style="font-size: 1.15rem; flex-shrink: 0;">${cb.icon || '📦'}</span>
+          <span style="font-size: 1.15rem; flex-shrink: 0;">${escapeCampaignHTML(cb.icon || '📦')}</span>
           <div style="min-width: 0;">
             <div class="combo-point-name">
-              ${cb.name.replace(/^(Combo de |Bolsa de )/i, '')}
+              ${escapeCampaignHTML(String(cb.name || '').replace(/^(Combo de |Bolsa de )/i, ''))}
             </div>
-            <div class="combo-point-category">${cb.category || 'general'}</div>
+            <div class="combo-point-category">${escapeCampaignHTML(cb.category || 'general')}</div>
           </div>
         </div>
         <div class="combo-point-select-wrapper">
-          <select class="form-select combo-point-select" data-combo-id="${cb.id}" style="font-size: 0.76rem; padding: 0.4rem 0.6rem; font-weight: 600;">
+          <select class="form-select combo-point-select" data-combo-id="${escapeCampaignHTML(cb.id)}" style="font-size: 0.76rem; padding: 0.4rem 0.6rem; font-weight: 600;">
             ${pointsList.map(p => `
-              <option value="${p.id}" ${p.id === selectedPointForCombo ? 'selected' : ''}>
-                📍 ${p.name} (${p.location_code || 'SEDE'})
+              <option value="${escapeCampaignHTML(p.id)}" ${p.id === selectedPointForCombo ? 'selected' : ''}>
+                📍 ${escapeCampaignHTML(p.name)} (${escapeCampaignHTML(p.location_code || 'SEDE')})
               </option>
             `).join('')}
           </select>
@@ -1422,7 +1435,10 @@ window.loadCampaigns = async function() {
 
     displayList.forEach(c => {
       const card = document.createElement('div');
-      card.className = `campaign-card status-${c.status}`;
+      const safeStatus = ['programada', 'en_curso', 'suspendida', 'finalizada'].includes(c.status)
+        ? c.status
+        : 'programada';
+      card.className = `campaign-card status-${safeStatus}`;
 
       const pct = c.assigned_count > 0 ? Math.round((c.claimed_count / c.assigned_count) * 100) : 0;
 
@@ -1452,9 +1468,9 @@ window.loadCampaigns = async function() {
 
       const combosPillsHtml = combosList.map(cb => `
         <span class="badge" style="background: #ffffff; border: 1px solid #cbd5e1; color: #1e293b; font-size: 0.72rem; padding: 0.25rem 0.55rem; display: inline-flex; align-items: center; gap: 0.35rem; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
-          <span>${cb.icon || '📦'}</span>
-          <strong>${cb.name.replace(/^(Combo de |Bolsa de )/i, '')}</strong>
-          ${!isSinglePoint && cb.point_name ? `<span style="background: #e0f2fe; color: #0369a1; padding: 1px 5px; border-radius: 4px; font-size: 0.68rem; font-weight: 700;">📍 ${cb.point_name}</span>` : ''}
+          <span>${escapeCampaignHTML(cb.icon || '📦')}</span>
+          <strong>${escapeCampaignHTML(String(cb.name || '').replace(/^(Combo de |Bolsa de )/i, ''))}</strong>
+          ${!isSinglePoint && cb.point_name ? `<span style="background: #e0f2fe; color: #0369a1; padding: 1px 5px; border-radius: 4px; font-size: 0.68rem; font-weight: 700;">📍 ${escapeCampaignHTML(cb.point_name)}</span>` : ''}
           ${cb.weight_kg ? `<span style="color: #64748b; font-size: 0.68rem;">(${cb.weight_kg}kg)</span>` : ''}
           ${cb.remaining_qty !== undefined ? `<span style="background: ${cb.remaining_qty === 0 ? 'rgba(5, 150, 105, 0.15)' : 'rgba(2, 132, 199, 0.12)'}; color: ${cb.remaining_qty === 0 ? '#059669' : '#0284c7'}; font-weight: 800; padding: 1px 6px; border-radius: 4px; font-size: 0.68rem;" title="Saldo restante descontado automáticamente con cada entrega aprobada">Saldo: ${Number(cb.remaining_qty).toLocaleString()}</span>` : ''}
         </span>
@@ -1464,11 +1480,11 @@ window.loadCampaigns = async function() {
         <div>
           <div class="campaign-header-row">
             <div>
-              <div class="campaign-title-text" style="font-size: 0.98rem; font-weight: 800; color: #0f172a;">${c.name}</div>
+              <div class="campaign-title-text" style="font-size: 0.98rem; font-weight: 800; color: #0f172a;">${escapeCampaignHTML(c.name)}</div>
               <div class="campaign-dates-row" style="margin-top: 0.25rem;">
-                <span>🗓️ ${c.start_date === c.end_date ? c.start_date : `${c.start_date} al ${c.end_date}`}</span>
+                <span>🗓️ ${escapeCampaignHTML(c.start_date === c.end_date ? c.start_date : `${c.start_date} al ${c.end_date}`)}</span>
                 <span>&middot;</span>
-                <span>📍 ${isSinglePoint ? `${mainPointName} (Sede única)` : `Multisede (${distinctPoints.size} sedes)`}</span>
+                <span>📍 ${escapeCampaignHTML(isSinglePoint ? `${mainPointName} (Sede única)` : `Multisede (${distinctPoints.size} sedes)`)}</span>
               </div>
             </div>
             <div>${statusBadge}</div>
@@ -1480,16 +1496,16 @@ window.loadCampaigns = async function() {
               <span style="font-size: 0.75rem; text-transform: uppercase; font-weight: 800; color: #475569; letter-spacing: 0.05em;">
                 ${combosList.length > 1 ? `Despacho Conjunto (${combosList.length} Combos)` : 'Combo Asignado'}:
               </span>
-              <span class="badge" style="font-size: 0.68rem; background: #e0f2fe; color: #0369a1;">${targetLabel}</span>
+              <span class="badge" style="font-size: 0.68rem; background: #e0f2fe; color: #0369a1;">${escapeCampaignHTML(targetLabel)}</span>
             </div>
             <div style="display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.4rem;">
               ${combosPillsHtml}
             </div>
             <div style="margin-top:0.35rem;">
-              <button type="button" class="btn btn-outline" style="padding:0.2rem 0.5rem;font-size:0.7rem;" onclick="if(window.openEditComboModal){const cb=cachedCombos.find(x=>x.name==='${(combosList[0]||{}).name}'); if(cb) window.openEditComboModal(cb);}">✏️ Editar combo</button>
+              <button type="button" class="btn btn-outline" data-combo-name="${escapeCampaignHTML((combosList[0] || {}).name || '')}" style="padding:0.2rem 0.5rem;font-size:0.7rem;" onclick="if(window.openEditComboModal){const cb=cachedCombos.find(x=>x.name===this.dataset.comboName); if(cb) window.openEditComboModal(cb);}">✏️ Editar combo</button>
             </div>
             <div style="font-size: 0.72rem; color: #64748b; line-height: 1.35;">
-              ${c.description || 'Despacho institucional conforme al cronograma programado.'}
+              ${escapeCampaignHTML(c.description || 'Despacho institucional conforme al cronograma programado.')}
             </div>
           </div>
 
@@ -1503,7 +1519,7 @@ window.loadCampaigns = async function() {
               <div class="stat-num" style="color: ${c.status === 'finalizada' ? '#059669' : '#0284c7'};">
                 ${Number(c.claimed_count || 0).toLocaleString()}
               </div>
-              <div class="stat-lbl">${c.status === 'finalizada' ? 'Atendidos (100%)' : 'Despachados'}</div>
+              <div class="stat-lbl">Beneficiarios Atendidos</div>
             </div>
             <div class="campaign-stat-item">
               <div class="stat-num" style="color: #059669;">
@@ -1541,51 +1557,51 @@ window.loadCampaigns = async function() {
           ${c.status === 'finalizada' ? `
             <div style="font-size: 0.72rem; color: #475569; display: flex; align-items: center; gap: 0.35rem;">
               <span style="font-size: 0.9rem;">📜</span>
-              <span><strong>Acta:</strong> ${c.acta ? c.acta.acta_number : 'ACTA-20261023-MIPPCI-001'}</span>
+              <span><strong>Acta:</strong> ${escapeCampaignHTML(c.acta ? c.acta.acta_number : 'ACTA-20261023-MIPPCI-001')}</span>
             </div>
             <div style="display: flex; gap: 0.35rem; align-items: center;">
-              <button type="button" class="btn btn-primary btn-view-acta" data-id="${c.id}" style="font-size: 0.75rem; padding: 0.35rem 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem;">
+              <button type="button" class="btn btn-primary btn-view-acta" data-id="${escapeCampaignHTML(c.id)}" style="font-size: 0.75rem; padding: 0.35rem 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem;">
                 <svg class="icon-svg icon-xs" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
                 <span>Ver Acta Oficial de Cierre</span>
               </button>
-              <button type="button" class="btn btn-outline btn-delete-campaign" data-id="${c.id}" data-name="${(c.name || '').replace(/"/g, '&quot;')}" style="font-size: 0.75rem; padding: 0.35rem 0.65rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.04); display: inline-flex; align-items: center; gap: 0.25rem;" title="Eliminar jornada (requiere clave de administrador)">
+              <button type="button" class="btn btn-outline btn-delete-campaign" data-id="${escapeCampaignHTML(c.id)}" data-name="${escapeCampaignHTML(c.name || '')}" style="font-size: 0.75rem; padding: 0.35rem 0.65rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.04); display: inline-flex; align-items: center; gap: 0.25rem;" title="Eliminar jornada (requiere clave de administrador)">
                 <svg class="icon-svg icon-xs" viewBox="0 0 24 24" style="color: #ef4444;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                 <span>Eliminar</span>
               </button>
             </div>
           ` : `
             <div style="display: flex; gap: 0.35rem;">
-              <button class="btn btn-outline btn-notify-campaign" data-id="${c.id}" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; background: #fff; display: inline-flex; align-items: center; gap: 0.35rem;" title="Enviar notificación a la app de los beneficiarios">
+              <button class="btn btn-outline btn-notify-campaign" data-id="${escapeCampaignHTML(c.id)}" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; background: #fff; display: inline-flex; align-items: center; gap: 0.35rem;" title="Enviar notificación a la app de los beneficiarios">
                 <svg class="icon-svg icon-xs" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
                 <span>${c.notification_sent ? 'Reenviar Aviso' : 'Notificar'}</span>
               </button>
             </div>
             
             <div style="display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap;">
-              <button type="button" class="btn btn-outline btn-edit-campaign" data-id="${c.id}" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; color: var(--primary); border-color: rgba(2, 132, 199, 0.4); background: rgba(2, 132, 199, 0.05); display: inline-flex; align-items: center; gap: 0.25rem;" title="Editar programación y datos de la jornada">
+              <button type="button" class="btn btn-outline btn-edit-campaign" data-id="${escapeCampaignHTML(c.id)}" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; color: var(--primary); border-color: rgba(2, 132, 199, 0.4); background: rgba(2, 132, 199, 0.05); display: inline-flex; align-items: center; gap: 0.25rem;" title="Editar programación y datos de la jornada">
                 <svg class="icon-svg icon-xs" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                 <span>Editar</span>
               </button>
               ${c.status === 'programada' ? `
-                <button type="button" class="btn btn-primary btn-status-campaign" data-id="${c.id}" data-name="${(c.name || '').replace(/"/g, '&quot;')}" data-status="en_curso" style="font-size: 0.75rem; padding: 0.3rem 0.65rem;" title="Activar esta jornada (suspenderá cualquier otra activa)">
+                <button type="button" class="btn btn-primary btn-status-campaign" data-id="${escapeCampaignHTML(c.id)}" data-name="${escapeCampaignHTML(c.name || '')}" data-status="en_curso" style="font-size: 0.75rem; padding: 0.3rem 0.65rem;" title="Activar esta jornada (suspenderá cualquier otra activa)">
                   ▶️ Activar e Iniciar
                 </button>
               ` : c.status === 'suspendida' ? `
-                <button type="button" class="btn btn-success btn-status-campaign" data-id="${c.id}" data-name="${(c.name || '').replace(/"/g, '&quot;')}" data-status="en_curso" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; background: #10b981; border-color: #059669; color: #fff;" title="Reanudar y activar esta jornada (suspenderá cualquier otra activa)">
+                <button type="button" class="btn btn-success btn-status-campaign" data-id="${escapeCampaignHTML(c.id)}" data-name="${escapeCampaignHTML(c.name || '')}" data-status="en_curso" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; background: #10b981; border-color: #059669; color: #fff;" title="Reanudar y activar esta jornada (suspenderá cualquier otra activa)">
                   ▶️ Activar Jornada
                 </button>
-                <button type="button" class="btn btn-outline btn-status-campaign" data-id="${c.id}" data-name="${(c.name || '').replace(/"/g, '&quot;')}" data-status="finalizada" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; border-color: #64748b;" title="Finalizar definitivamente y conciliar acta">
+                <button type="button" class="btn btn-outline btn-status-campaign" data-id="${escapeCampaignHTML(c.id)}" data-name="${escapeCampaignHTML(c.name || '')}" data-status="finalizada" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; border-color: #64748b;" title="Finalizar definitivamente y conciliar acta">
                   Finalizar y Conciliar
                 </button>
               ` : `
-                <button type="button" class="btn btn-warning btn-status-campaign" data-id="${c.id}" data-name="${(c.name || '').replace(/"/g, '&quot;')}" data-status="suspendida" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; background: #f59e0b; border-color: #d97706; color: #fff;" title="Pausar y suspender esta jornada temporalmente">
+                <button type="button" class="btn btn-warning btn-status-campaign" data-id="${escapeCampaignHTML(c.id)}" data-name="${escapeCampaignHTML(c.name || '')}" data-status="suspendida" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; background: #f59e0b; border-color: #d97706; color: #fff;" title="Pausar y suspender esta jornada temporalmente">
                   ⏸️ Suspender
                 </button>
-                <button type="button" class="btn btn-outline btn-status-campaign" data-id="${c.id}" data-name="${(c.name || '').replace(/"/g, '&quot;')}" data-status="finalizada" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; border-color: #64748b;" title="Finalizar definitivamente y conciliar acta">
+                <button type="button" class="btn btn-outline btn-status-campaign" data-id="${escapeCampaignHTML(c.id)}" data-name="${escapeCampaignHTML(c.name || '')}" data-status="finalizada" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; border-color: #64748b;" title="Finalizar definitivamente y conciliar acta">
                   Finalizar y Conciliar
                 </button>
               `}
-              <button type="button" class="btn btn-outline btn-delete-campaign" data-id="${c.id}" data-name="${(c.name || '').replace(/"/g, '&quot;')}" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.04); display: inline-flex; align-items: center; gap: 0.25rem;" title="Eliminar jornada (requiere clave de administrador)">
+              <button type="button" class="btn btn-outline btn-delete-campaign" data-id="${escapeCampaignHTML(c.id)}" data-name="${escapeCampaignHTML(c.name || '')}" style="font-size: 0.75rem; padding: 0.3rem 0.65rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.04); display: inline-flex; align-items: center; gap: 0.25rem;" title="Eliminar jornada (requiere clave de administrador)">
                 <svg class="icon-svg icon-xs" viewBox="0 0 24 24" style="color: #ef4444;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                 <span>Eliminar</span>
               </button>

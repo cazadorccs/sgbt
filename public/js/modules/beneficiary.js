@@ -2,6 +2,12 @@
 // MODULE: BENEFICIARY PORTAL & FIDO2 PASSKEY (OFFLINE SIGNING & QR)
 // ============================================================================
 
+const escapeBeneficiaryHTML = value => window.escapeHTML
+  ? window.escapeHTML(value)
+  : String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+
 window.setupWorkerSimulator = function() {
   const workerSelect = document.getElementById('workerSimulatorSelect');
   const btnGenerate = document.getElementById('btnGenerateQr');
@@ -1189,10 +1195,10 @@ window.setupWorkerSimulator = function() {
         <div style="background: #1e293b; border: 1.5px solid #059669; border-radius: 8px; padding: 0.65rem 0.8rem; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,0.3);">
           <div>
             <div style="font-weight: 800; color: #ffffff; font-size: 0.84rem;">
-              <span>${c.icon || '📦'}</span> <strong>${c.name}</strong>
-              <span class="badge" style="font-size: 0.68rem; font-weight: 800; background: #0369a1; color: #ffffff; border: 1px solid #38bdf8; margin-left: 0.45rem; padding: 0.15rem 0.5rem; border-radius: 4px;">${c.mesa || 'Mesa 1'}</span>
+              <span>${escapeBeneficiaryHTML(c.icon || '📦')}</span> <strong>${escapeBeneficiaryHTML(c.name)}</strong>
+              <span class="badge" style="font-size: 0.68rem; font-weight: 800; background: #0369a1; color: #ffffff; border: 1px solid #38bdf8; margin-left: 0.45rem; padding: 0.15rem 0.5rem; border-radius: 4px;">${escapeBeneficiaryHTML(c.mesa || 'Mesa 1')}</span>
             </div>
-            <div style="font-size: 0.74rem; font-weight: 600; color: #e2e8f0; margin-top: 0.25rem; line-height: 1.3;">${c.desc || c.items || 'Rubros oficiales asignados'}</div>
+            <div style="font-size: 0.74rem; font-weight: 600; color: #e2e8f0; margin-top: 0.25rem; line-height: 1.3;">${escapeBeneficiaryHTML(c.desc || c.items || 'Rubros oficiales asignados')}</div>
           </div>
           <div style="text-align: right; min-width: 75px; padding-left: 0.5rem;">
             <span style="font-weight: 900; color: #34d399; font-size: 0.85rem;">${c.weight || 14} kg</span>
@@ -1283,7 +1289,7 @@ window.setupWorkerSimulator = function() {
           <div style="background: rgba(0, 0, 0, 0.25); border-radius: 6px; padding: 0.4rem 0.6rem; margin-bottom: 0.55rem; font-size: 0.75rem; color: #e2e8f0;">
             ${(r.combos || []).map(c => `
               <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.15rem 0;">
-                <span>${c.icon || '📦'} <strong>${c.name}</strong></span>
+                <span>${escapeBeneficiaryHTML(c.icon || '📦')} <strong>${escapeBeneficiaryHTML(c.name)}</strong></span>
                 <span style="color: #34d399; font-weight: 700;">${c.weight ? c.weight + ' kg' : ''}</span>
               </div>
             `).join('') || '<div>📦 Combos institucionales entregados</div>'}
@@ -1537,18 +1543,18 @@ window.setupWorkerSimulator = function() {
       const rubrosText = c.items_detail || c.description || 'Alimentos e insumos asignados en la jornada oficial.';
       const rubros = rubrosText.split(/,|\n/).map(r => r.trim()).filter(Boolean);
       const rubrosHtml = rubros.length > 0
-        ? rubros.map(r => `<li class="package-rubro-item"><span class="rubro-name">${r}</span></li>`).join('')
-        : `<li class="package-rubro-item"><span class="rubro-name">${c.description || 'Beneficio institucional'}</span></li>`;
+        ? rubros.map(r => `<li class="package-rubro-item"><span class="rubro-name">${escapeBeneficiaryHTML(r)}</span></li>`).join('')
+        : `<li class="package-rubro-item"><span class="rubro-name">${escapeBeneficiaryHTML(c.description || 'Beneficio institucional')}</span></li>`;
 
       const statusBadgeHtml = isDelivered
         ? `<span class="package-card-badge" style="background: #047857; color: #ffffff;">✅ Retirado</span>`
         : `<span class="package-card-badge ${badgeClass}">${c.weight_kg ? `~${c.weight_kg}kg` : (rubros.length ? `${rubros.length} Rubros` : catLabel)}</span>`;
 
       return `
-        <div class="package-card ${catClass} is-collapsed" id="cardCombo_${c.id || idx}">
+        <div class="package-card ${catClass} is-collapsed" id="cardCombo_${escapeBeneficiaryHTML(c.id || idx)}">
           <div class="package-card-header" role="button" aria-expanded="false" title="Toca para desplegar o contraer los rubros">
             <div class="package-card-title">
-              <span>${icon} ${c.name}</span>
+              <span>${escapeBeneficiaryHTML(icon)} ${escapeBeneficiaryHTML(c.name)}</span>
             </div>
             <div class="package-header-right">
               ${statusBadgeHtml}
@@ -1557,9 +1563,9 @@ window.setupWorkerSimulator = function() {
               </svg>
             </div>
           </div>
-          <div class="package-card-body" id="bodyCombo_${c.id || idx}">
+          <div class="package-card-body" id="bodyCombo_${escapeBeneficiaryHTML(c.id || idx)}">
             <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 0.4rem;">
-              ${c.description || 'Alimentos e insumos asignados en la jornada oficial:'}
+              ${escapeBeneficiaryHTML(c.description || 'Alimentos e insumos asignados en la jornada oficial:')}
             </div>
             <ul class="package-rubros-list">
               ${rubrosHtml}

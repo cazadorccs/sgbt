@@ -7,6 +7,11 @@ let currentFacingMode = 'environment'; // 'environment' (cámara trasera/posteri
 let availableCameraDevices = [];
 let selectedCameraDeviceId = null;
 let pendingContingencyWorker = null;
+const escapeDistributorHTML = value => window.escapeHTML
+  ? window.escapeHTML(value)
+  : String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
 
 window.toggleChecklistItem = function (cardEl) {
   // Los combos asignados son determinados por la nómina institucional y no son editables por el operador
@@ -359,14 +364,14 @@ function renderDistributorCombos(combos) {
 
     if (checklistContainer) {
       checklistContainer.innerHTML = activeList.map(c => `
-        <div class="checklist-card checked is-collapsed" data-combo-id="${c.id}" style="margin-bottom: 0.45rem; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.3); background: rgba(15, 23, 42, 0.6); overflow: hidden; transition: all 0.25s ease;">
+        <div class="checklist-card checked is-collapsed" data-combo-id="${escapeDistributorHTML(c.id)}" style="margin-bottom: 0.45rem; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.3); background: rgba(15, 23, 42, 0.6); overflow: hidden; transition: all 0.25s ease;">
           <div class="checklist-card-header" role="button" aria-expanded="false" title="Toca para desplegar o contraer los rubros de este combo">
             <div class="checklist-checkbox" style="background: rgba(16, 185, 129, 0.25); color: #34d399; border: 1.5px solid #10b981; border-radius: 4px; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 800; pointer-events: none; flex-shrink: 0;">✓</div>
             <div class="checklist-info" style="flex: 1; min-width: 0;">
               <div class="checklist-title" style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem;">
-                <span style="font-size: 1.15rem; line-height: 1;">${c.icon || '📦'}</span>
-                <strong style="color: #f1f5f9; font-size: 0.84rem;">${c.name}</strong>
-                <span class="badge" style="font-size: 0.65rem; background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 700;">${c.mesa_name || 'Mesa'}</span>
+                <span style="font-size: 1.15rem; line-height: 1;">${escapeDistributorHTML(c.icon || '📦')}</span>
+                <strong style="color: #f1f5f9; font-size: 0.84rem;">${escapeDistributorHTML(c.name)}</strong>
+                <span class="badge" style="font-size: 0.65rem; background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 700;">${escapeDistributorHTML(c.mesa_name || 'Mesa')}</span>
                 ${c.weight_kg ? `<span class="badge" style="font-size: 0.62rem; background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.25); padding: 0.15rem 0.35rem; border-radius: 4px;">${c.weight_kg} kg</span>` : ''}
               </div>
             </div>
@@ -378,7 +383,7 @@ function renderDistributorCombos(combos) {
           </div>
           <div class="checklist-card-body" style="padding: 0 0.65rem 0.5rem 2.2rem; transition: all 0.25s ease;">
             <div class="checklist-subtitle" style="font-size: 0.74rem; color: #cbd5e1; line-height: 1.35; padding: 0.4rem 0.6rem; background: rgba(15, 23, 42, 0.5); border-radius: 6px; border: 1px solid rgba(255,255,255,0.06);">
-              ${c.items_detail || 'Artículos y víveres asignados &middot; Despacho oficial'}
+              ${escapeDistributorHTML(c.items_detail || 'Artículos y víveres asignados · Despacho oficial')}
             </div>
           </div>
         </div>
@@ -413,8 +418,8 @@ function renderDistributorCombos(combos) {
     tabsContainer.innerHTML = activeList.map(c => {
       const isSelected = c.id === (STATE.distributorStation || STATE.activeStation);
       return `
-        <button type="button" class="btn btn-outline ${isSelected ? 'active-station-tab' : ''}" data-station="${c.id}" style="padding: 0.45rem 0.7rem; font-size: 0.75rem; font-weight: 700; text-align: center; border-radius: 8px; line-height: 1.2; ${isSelected ? 'background: rgba(14, 165, 233, 0.25); border-color: #0284c7; color: #38bdf8;' : 'border-color: rgba(148, 163, 184, 0.2); color: #94a3b8;'}">
-          ${c.icon || '📦'} ${c.mesa_name || 'Mesa'}<br><span style="font-size: 0.65rem; font-weight: 600; opacity: 0.9;">${c.name}</span>
+        <button type="button" class="btn btn-outline ${isSelected ? 'active-station-tab' : ''}" data-station="${escapeDistributorHTML(c.id)}" style="padding: 0.45rem 0.7rem; font-size: 0.75rem; font-weight: 700; text-align: center; border-radius: 8px; line-height: 1.2; ${isSelected ? 'background: rgba(14, 165, 233, 0.25); border-color: #0284c7; color: #38bdf8;' : 'border-color: rgba(148, 163, 184, 0.2); color: #94a3b8;'}">
+          ${escapeDistributorHTML(c.icon || '📦')} ${escapeDistributorHTML(c.mesa_name || 'Mesa')}<br><span style="font-size: 0.65rem; font-weight: 600; opacity: 0.9;">${escapeDistributorHTML(c.name)}</span>
         </button>
       `;
     }).join('');
@@ -439,14 +444,14 @@ function renderDistributorCombos(combos) {
 
   if (checklistContainer) {
     checklistContainer.innerHTML = `
-      <div class="checklist-card checked is-collapsed" data-combo-id="${activeStationCombo.id}" style="border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.3); background: rgba(15, 23, 42, 0.6); overflow: hidden; transition: all 0.25s ease;">
+        <div class="checklist-card checked is-collapsed" data-combo-id="${escapeDistributorHTML(activeStationCombo.id)}" style="border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.3); background: rgba(15, 23, 42, 0.6); overflow: hidden; transition: all 0.25s ease;">
         <div class="checklist-card-header" role="button" aria-expanded="false" title="Toca para desplegar o contraer los rubros de este combo">
           <div class="checklist-checkbox" style="background: rgba(16, 185, 129, 0.25); color: #34d399; border: 1.5px solid #10b981; border-radius: 4px; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 800; pointer-events: none; flex-shrink: 0;">✓</div>
           <div class="checklist-info" style="flex: 1; min-width: 0;">
             <div class="checklist-title" style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem;">
-              <span style="font-size: 1.2rem; line-height: 1;">${activeStationCombo.icon || '📦'}</span>
-              <strong style="color: #f1f5f9; font-size: 0.84rem;">${activeStationCombo.name}</strong>
-              <span class="badge" style="font-size: 0.65rem; background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 700;">${activeStationCombo.mesa_name || 'Mesa 1'}</span>
+              <span style="font-size: 1.2rem; line-height: 1;">${escapeDistributorHTML(activeStationCombo.icon || '📦')}</span>
+              <strong style="color: #f1f5f9; font-size: 0.84rem;">${escapeDistributorHTML(activeStationCombo.name)}</strong>
+              <span class="badge" style="font-size: 0.65rem; background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 700;">${escapeDistributorHTML(activeStationCombo.mesa_name || 'Mesa 1')}</span>
             </div>
           </div>
           <div class="package-header-right" style="display: flex; align-items: center; padding-left: 0.25rem;">
@@ -2099,7 +2104,7 @@ async function handleSupervisorDailyQrScan(payload) {
     showDistributorFeedback(
       true,
       'DESPACHO AUTORIZADO POR QR SUPERVISOR (OFFLINE)',
-      `Beneficiario sin móvil: <strong>${worker.full_name}</strong> &middot; Cédula: <strong>${worker.document_id}</strong><br><small style="color: #38bdf8;">Código QR del Supervisor <strong>${payload.auth_code}</strong> validado sin internet en mesa.</small>`,
+      `Beneficiario sin móvil: ${worker.full_name} · Cédula: ${worker.document_id}. Código QR del Supervisor ${payload.auth_code} validado sin internet en mesa.`,
       worker
     );
   } else {
@@ -2113,7 +2118,7 @@ async function handleSupervisorDailyQrScan(payload) {
       showDistributorFeedback(
         true,
         'DESPACHO AUTORIZADO (QR SUPERVISOR)',
-        `Beneficiario: <strong>${worker.full_name}</strong> &middot; Cédula: <strong>${worker.document_id}</strong><br><small style="color: #38bdf8;">Aprobado con el <strong>Código QR Diario del Supervisor</strong> (${payload.auth_code}). Válido para entrega del día sin smartphone.</small>`,
+        `Beneficiario: ${worker.full_name} · Cédula: ${worker.document_id}. Aprobado con el Código QR Diario del Supervisor (${payload.auth_code}). Válido para entrega del día sin smartphone.`,
         worker
       );
       pendingContingencyWorker = null;
@@ -2152,7 +2157,7 @@ async function searchContingencyWorker() {
       resultBox.style.display = 'block';
       resultBox.innerHTML = `
         <div style="color: #f87171; font-size: 0.8rem; text-align: center; padding: 0.5rem;">
-          ❌ La Cédula <strong>${doc}</strong> no se encuentra en la nómina institucional.
+              ❌ La Cédula <strong>${escapeDistributorHTML(doc)}</strong> no se encuentra en la nómina institucional.
         </div>
       `;
     }
@@ -2187,8 +2192,8 @@ async function searchContingencyWorker() {
               👤
             </div>
             <div>
-              <div style="font-weight: 800; font-size: 0.85rem; color: #fff;">${worker.full_name}</div>
-              <div class="text-mono" style="font-size: 0.75rem; color: #94a3b8;">${worker.document_id} &middot; ${worker.department_name || 'MIPPCI'}</div>
+              <div style="font-weight: 800; font-size: 0.85rem; color: #fff;">${escapeDistributorHTML(worker.full_name)}</div>
+              <div class="text-mono" style="font-size: 0.75rem; color: #94a3b8;">${escapeDistributorHTML(worker.document_id)} &middot; ${escapeDistributorHTML(worker.department_name || 'MIPPCI')}</div>
             </div>
           </div>
           <div>${typeBadge}</div>
@@ -2197,7 +2202,7 @@ async function searchContingencyWorker() {
         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem;">
           <span style="color: #94a3b8;">Mesa y Combo:</span>
           <span style="color: #38bdf8; font-weight: 700; text-align: right;">
-            ${utilesCombo.icon || '🎒'} Mesa 1 &middot; ${utilesCombo.name}
+            ${escapeDistributorHTML(utilesCombo.icon || '🎒')} Mesa 1 &middot; ${escapeDistributorHTML(utilesCombo.name)}
           </span>
         </div>
 
@@ -2237,7 +2242,7 @@ async function searchContingencyWorker() {
             </div>
 
             <div style="background: rgba(245, 158, 11, 0.08); border: 1px dashed rgba(245, 158, 11, 0.35); border-radius: 6px; padding: 0.45rem; font-size: 0.72rem; color: #fde68a; margin-bottom: 0.65rem; text-align: left;">
-              <div>👤 <strong>Beneficiario:</strong> ${worker.full_name} (${worker.document_id})</div>
+              <div>👤 <strong>Beneficiario:</strong> ${escapeDistributorHTML(worker.full_name)} (${escapeDistributorHTML(worker.document_id)})</div>
               <div>📦 <strong>Mesa Asignada:</strong> Mesa 1 &middot; Combo de Útiles Escolares</div>
               <div>🔑 <strong>Token:</strong> <span id="contingencyTokenCode" class="text-mono" style="color: #38bdf8;"></span></div>
             </div>
@@ -2591,7 +2596,8 @@ function showDistributorFeedback(isSuccess, title, subtitle, extraData = null) {
 
   overlay.className = `distributor-feedback-overlay ${isSuccess ? 'overlay-success' : 'overlay-error'} active`;
   if (icon) icon.textContent = isSuccess ? '✅' : '🛑';
-  if (t) t.textContent = title;
+  if (t) t.textContent = title || '';
+  if (s) s.textContent = subtitle || '';
   if (isSuccess) {
     if (typeof window.triggerHaptic === 'function') window.triggerHaptic('delivery_approved');
     window.dispatchEvent(new CustomEvent('delivery:completed', { detail: { title, subtitle, extraData } }));
@@ -2620,10 +2626,10 @@ function showDistributorFeedback(isSuccess, title, subtitle, extraData = null) {
         if (list.length > 0) {
           return list.map(c => `
                 <div style="display: flex; align-items: flex-start; gap: 0.4rem;">
-                  <span style="font-size: 1rem;">${c.icon || '✅'}</span>
+                  <span style="font-size: 1rem;">${escapeDistributorHTML(c.icon || '✅')}</span>
                   <div>
-                    <strong style="color: #0f172a;">${c.name}</strong> <span style="font-size: 0.7rem; color: #0284c7;">(${c.mesa_name || 'Mesa de Entrega'})</span>
-                    ${c.items_detail ? `<div style="font-size: 0.72rem; color: #64748b; margin-top: 0.1rem;">${c.items_detail}</div>` : ''}
+                    <strong style="color: #0f172a;">${escapeDistributorHTML(c.name)}</strong> <span style="font-size: 0.7rem; color: #0284c7;">(${escapeDistributorHTML(c.mesa_name || 'Mesa de Entrega')})</span>
+                    ${c.items_detail ? `<div style="font-size: 0.72rem; color: #64748b; margin-top: 0.1rem;">${escapeDistributorHTML(c.items_detail)}</div>` : ''}
                   </div>
                 </div>
               `).join('');
@@ -2644,10 +2650,10 @@ function showDistributorFeedback(isSuccess, title, subtitle, extraData = null) {
     d.innerHTML = `
       <div style="display: flex; flex-direction: column; gap: 0.35rem; text-align: left;">
         <div style="color: #dc2626; font-weight: 700; font-size: 0.85rem;">
-          ⚠️ ${title || 'Acceso No Autorizado'}
+          ⚠️ ${escapeDistributorHTML(title || 'Acceso No Autorizado')}
         </div>
         <div style="color: #334155; font-size: 0.8rem; line-height: 1.4;">
-          ${subtitle || 'El beneficio no pudo ser procesado. Verifique la condición del beneficiario.'}
+          ${escapeDistributorHTML(subtitle || 'El beneficio no pudo ser procesado. Verifique la condición del beneficiario.')}
         </div>
         <div class="text-mono" style="font-size: 0.7rem; color: #64748b; margin-top: 0.25rem;">
           Código de Anomalía: ${errCode} &middot; Revisión Requerida

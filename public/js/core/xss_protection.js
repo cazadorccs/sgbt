@@ -40,15 +40,48 @@
   function sanitizeHTML(dirty) {
     if (!dirty || typeof dirty !== 'string') return '';
 
-    return dirty
-      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-      .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
-      .replace(/<object\b[^<]*(?:(?!<\/object>)<[^<]*)*<\/object>/gi, '')
-      .replace(/<embed\b[^<]*(?:(?!<\/embed>)<[^<]*)*<\/embed>/gi, '')
-      .replace(/javascript\s*:/gi, 'blocked-javascript:')
-      .replace(/vbscript\s*:/gi, 'blocked-vbscript:')
-      .replace(/\bon\w+\s*=\s*(['"]).*?\1/gi, '')
-      .replace(/\bon\w+\s*=\s*[^>\s]+/gi, '');
+    const allowedTags = new Set([
+      'A', 'B', 'BR', 'DIV', 'EM', 'I', 'LI', 'OL', 'P', 'SMALL',
+      'SPAN', 'STRONG', 'U', 'UL'
+    ]);
+
+    try {
+      const template = document.createElement('template');
+      template.innerHTML = dirty;
+      const elements = Array.from(template.content.querySelectorAll('*'));
+
+      for (const element of elements) {
+        if (!allowedTags.has(element.tagName)) {
+          element.remove();
+          continue;
+        }
+
+        for (const attribute of Array.from(element.attributes)) {
+          const name = attribute.name.toLowerCase();
+          if (name.startsWith('aria-') || name === 'class' || name === 'title') continue;
+          if (element.tagName === 'A' && ['href', 'target', 'rel'].includes(name)) {
+            if (name === 'href') {
+              try {
+                const url = new URL(attribute.value, window.location.origin);
+                if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) {
+                  element.removeAttribute(attribute.name);
+                } else {
+                  element.setAttribute('rel', 'noopener noreferrer');
+                }
+              } catch {
+                element.removeAttribute(attribute.name);
+              }
+            }
+            continue;
+          }
+          element.removeAttribute(attribute.name);
+        }
+      }
+
+      return template.innerHTML;
+    } catch {
+      return escapeHTML(dirty);
+    }
   }
 
   /**

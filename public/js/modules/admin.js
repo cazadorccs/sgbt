@@ -3,6 +3,11 @@
 // ============================================================================
 
 let portalRefreshInFlight = null;
+const escapeAdminHTML = value => window.escapeHTML
+  ? window.escapeHTML(value)
+  : String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
 
 window.refreshPortalData = async function() {
   if (window.API && !window.API.hasToken()) return;
@@ -204,9 +209,15 @@ function renderWorkersPage() {
       else if (currentRole === 'operator') roleClass = 'badge-role-operator';
       else if (currentRole === 'admin') roleClass = 'badge-role-admin';
 
-      const safeWorkerName = (w.full_name || '').replace(/'/g, "\\'");
+      const safeWorkerName = escapeAdminHTML(w.full_name || '');
+      const safeWorkerId = escapeAdminHTML(w.id || '');
+      const safeDocumentId = escapeAdminHTML(w.document_id || '');
+      const rawAvatarUrl = String(w.avatar_url || '');
+      const safeAvatarUrl = /^(https:\/\/|\/|data:image\/(?:png|jpeg|webp|gif);base64,)/i.test(rawAvatarUrl)
+        ? escapeAdminHTML(rawAvatarUrl)
+        : '';
       const roleSelectHtml = `
-        <select class="form-select role-select-pill ${roleClass}" style="padding: 0.22rem 0.5rem; font-size: 0.74rem; font-weight: 700; width: 100%; max-width: 125px;" onchange="window.changeWorkerRole('${w.id}', this.value, '${safeWorkerName}')" data-tooltip="Modificar rol y permisos" title="Modificar rol operativo de ${safeWorkerName}">
+        <select class="form-select role-select-pill ${roleClass}" data-worker-id="${safeWorkerId}" data-worker-name="${safeWorkerName}" style="padding: 0.22rem 0.5rem; font-size: 0.74rem; font-weight: 700; width: 100%; max-width: 125px;" onchange="window.changeWorkerRole(this.dataset.workerId, this.value, this.dataset.workerName)" data-tooltip="Modificar rol y permisos" title="Modificar rol operativo de ${safeWorkerName}">
           <option value="worker" ${currentRole === 'worker' ? 'selected' : ''}>👤 Titular</option>
           <option value="operator" ${currentRole === 'operator' ? 'selected' : ''}>📦 Despacho</option>
           <option value="supervisor" ${currentRole === 'supervisor' ? 'selected' : ''}>🛡️ Supervisor</option>
@@ -235,44 +246,47 @@ function renderWorkersPage() {
       }
       const initialBg = bgColors[Math.abs(hash) % bgColors.length];
 
-      if (w.avatar_url && w.avatar_url.trim().length > 0) {
+      if (safeAvatarUrl) {
         avatarHtml = `
           <div style="display: flex; justify-content: center; align-items: center;">
-            <img src="${w.avatar_url}" alt="${w.full_name}" 
+            <img src="${safeAvatarUrl}" alt="${safeWorkerName}"
                  style="width: 34px; height: 34px; border-radius: 50%; object-fit: cover; border: 2px solid #0284c7; box-shadow: 0 2px 5px rgba(0,0,0,0.15); cursor: pointer; transition: transform 0.15s ease;"
                  onmouseover="this.style.transform='scale(1.15)'" onmouseout="this.style.transform='scale(1)'"
-                 onclick="window.previewWorkerPhoto('${w.avatar_url}', '${safeWorkerName}', '${w.document_id}', true)"
+                 data-photo-url="${safeAvatarUrl}" data-worker-name="${safeWorkerName}" data-document-id="${safeDocumentId}"
+                 onclick="window.previewWorkerPhoto(this.dataset.photoUrl, this.dataset.workerName, this.dataset.documentId, true)"
                  data-tooltip="Ver foto de ${safeWorkerName}"
-                 title="Ver foto de ${w.full_name}"
-                 onerror="this.onerror=null; this.parentElement.innerHTML='<div style=\\'width:34px;height:34px;border-radius:50%;background:${initialBg};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.75rem;box-shadow:0 2px 4px rgba(0,0,0,0.1);\\' title=\\'${safeWorkerName}\\'>${initials}</div>';">
+                 title="Ver foto de ${safeWorkerName}"
+                 onerror="this.remove()">
           </div>
         `;
       } else {
         avatarHtml = `
           <div style="display: flex; justify-content: center; align-items: center;">
             <div style="width: 34px; height: 34px; border-radius: 50%; background: ${initialBg}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.75rem; box-shadow: 0 2px 4px rgba(0,0,0,0.1); border: 2px solid rgba(255,255,255,0.3); cursor: pointer;"
-                 onclick="window.previewWorkerPhoto('', '${safeWorkerName}', '${w.document_id}', false)"
+                 data-worker-name="${safeWorkerName}" data-document-id="${safeDocumentId}"
+                 onclick="window.previewWorkerPhoto('', this.dataset.workerName, this.dataset.documentId, false)"
                  data-tooltip="Sin foto formalizada - ${safeWorkerName}"
-                 title="Sin foto formalizada - ${w.full_name}">
-              ${initials}
+                 title="Sin foto formalizada - ${safeWorkerName}">
+              ${escapeAdminHTML(initials)}
             </div>
           </div>
         `;
       }
 
-      const displayDoc = (w.document_id && !w.document_id.includes('-') && /^\d+$/.test(w.document_id))
+      const displayDoc = escapeAdminHTML((w.document_id && !w.document_id.includes('-') && /^\d+$/.test(w.document_id))
         ? `V-${w.document_id}`
-        : (w.document_id || '');
+        : (w.document_id || ''));
 
-      const safeEnte = (w.ente || 'MIPPCI').trim();
-      const safeDept = w.department_name || 'Sin Asignar';
+      const safeEnte = escapeAdminHTML((w.ente || 'MIPPCI').trim());
+      const safeDept = escapeAdminHTML(w.department_name || 'Sin Asignar');
+      const safeEmail = escapeAdminHTML(w.email || '');
 
       tr.innerHTML = `
         <td style="text-align: center; vertical-align: middle;">${avatarHtml}</td>
         <td class="text-mono" style="font-weight: 600; font-size: 0.8rem; white-space: nowrap;">${displayDoc}</td>
         <td>
-          <div style="font-weight: 600; font-size: 0.84rem; line-height: 1.25; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" data-tooltip="${safeWorkerName}" title="${safeWorkerName}">${w.full_name}</div>
-          <div style="font-size: 0.72rem; color: var(--text-dim); line-height: 1.2; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" data-tooltip="${w.email}" title="${w.email}">${w.email}</div>
+          <div style="font-weight: 600; font-size: 0.84rem; line-height: 1.25; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" data-tooltip="${safeWorkerName}" title="${safeWorkerName}">${safeWorkerName}</div>
+          <div style="font-size: 0.72rem; color: var(--text-dim); line-height: 1.2; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" data-tooltip="${safeEmail}" title="${safeEmail}">${safeEmail}</div>
         </td>
         <td>${roleSelectHtml}</td>
         <td style="text-align: center;">${condBadge}</td>
@@ -332,9 +346,9 @@ async function ensureDepartmentFilterPopulated() {
     const res = await API.get('/api/v1/tenant/settings');
     if (res && res.departments) {
       const cur = filterDeptSelect.value;
-      filterDeptSelect.innerHTML = '<option value="">🏢 Todos los Departamentos</option>';
+      filterDeptSelect.replaceChildren(new Option('🏢 Todos los Departamentos', ''));
       res.departments.forEach(d => {
-        filterDeptSelect.innerHTML += `<option value="${d.id}">${d.name}</option>`;
+        filterDeptSelect.appendChild(new Option(d.name, d.id));
       });
       if (cur) filterDeptSelect.value = cur;
     }
@@ -553,8 +567,8 @@ window.loadAuditStats = async function() {
           item.innerHTML = `
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
               <div style="display: flex; align-items: center; gap: 0.4rem; font-weight: 700; font-size: 0.82rem; color: #0f172a;">
-                <span>${c.combo_icon || '🍱'}</span>
-                <span>${c.combo_name}</span>
+          <span>${escapeAdminHTML(c.combo_icon || '🍱')}</span>
+                <span>${escapeAdminHTML(c.combo_name)}</span>
               </div>
               <div style="text-align: right;">
                 <span style="font-weight: 800; color: #0284c7; font-size: 0.85rem;">${c.total_delivered.toLocaleString()} entregas</span>
@@ -585,7 +599,7 @@ window.loadAuditStats = async function() {
           item.style.cssText = 'background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.6rem 0.85rem; display: flex; justify-content: space-between; align-items: center;';
           item.innerHTML = `
             <div>
-              <div style="font-weight: 700; font-size: 0.8rem; color: #0f172a;">${d.department_name}</div>
+              <div style="font-weight: 700; font-size: 0.8rem; color: #0f172a;">${escapeAdminHTML(d.department_name)}</div>
               <div style="font-size: 0.7rem; color: #64748b;">${d.workers_count} trabajadores · ${d.combos_count} combos despachados</div>
             </div>
             <div style="text-align: right;">
@@ -733,32 +747,32 @@ window.loadAuditDeliveries = async function() {
         ? '<span class="badge badge-offline">Offline Sync</span>' 
         : '<span class="badge badge-passkey">Directo</span>';
 
-      const authBy = d.supervisor_name 
-        ? `<strong style="color: #f59e0b;">${d.supervisor_name}</strong><br><small style="color: var(--text-dim);">${d.override_reason || 'Supervisión'}</small>`
-        : (d.operator_name ? `<strong>${d.operator_name}</strong>` + (d.operator_mesa ? `<br><small style="color: #0284c7; font-weight: 600;">${d.operator_mesa}</small>` : '') : 'Despachador Autorizado');
+      const authBy = d.supervisor_name
+        ? `<strong style="color: #f59e0b;">${escapeAdminHTML(d.supervisor_name)}</strong><br><small style="color: var(--text-dim);">${escapeAdminHTML(d.override_reason || 'Supervisión')}</small>`
+        : (d.operator_name ? `<strong>${escapeAdminHTML(d.operator_name)}</strong>` + (d.operator_mesa ? `<br><small style="color: #0284c7; font-weight: 600;">${escapeAdminHTML(d.operator_mesa)}</small>` : '') : 'Despachador Autorizado');
 
       const signatureSnippet = d.signature_proof 
-        ? `<span class="text-mono" style="font-size: 0.65rem; color: #10b981;" title="${d.signature_proof}">Verificado: #${d.delivery_id ? d.delivery_id.substring(0, 8).toUpperCase() : 'OK'}</span>`
+        ? `<span class="text-mono" style="font-size: 0.65rem; color: #10b981;" title="${escapeAdminHTML(d.signature_proof)}">Verificado: #${d.delivery_id ? escapeAdminHTML(d.delivery_id.substring(0, 8).toUpperCase()) : 'OK'}</span>`
         : '<span style="font-size: 0.7rem; color: var(--text-dim);">N/A (NFC/Manual)</span>';
 
       const weightBadge = d.weight_kg ? `<span style="display:inline-block; font-size:0.7rem; font-weight:700; color:#15803d; background:#dcfce7; padding:1px 5px; border-radius:4px; margin-left:4px;">${d.weight_kg} kg</span>` : '';
-      const campName = d.campaign_name || 'Jornada Regular';
+      const campName = escapeAdminHTML(d.campaign_name || 'Jornada Regular');
 
       tr.innerHTML = `
-        <td class="text-mono" style="font-size: 0.75rem;">${d.id.substring(0, 14)}...</td>
+        <td class="text-mono" style="font-size: 0.75rem;">${escapeAdminHTML(d.id.substring(0, 14))}...</td>
         <td style="font-size: 0.78rem;">
           <strong>${campName}</strong><br>
           <span style="color: #64748b; font-size: 0.72rem;">${new Date(d.delivered_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
         </td>
         <td>
-          <strong>${d.worker_name}</strong><br>
-          <span class="text-mono" style="font-size: 0.72rem; color: #0284c7; font-weight: 600;">${d.worker_document}</span>
+          <strong>${escapeAdminHTML(d.worker_name)}</strong><br>
+          <span class="text-mono" style="font-size: 0.72rem; color: #0284c7; font-weight: 600;">${escapeAdminHTML(d.worker_document)}</span>
         </td>
         <td style="font-size: 0.78rem; color: #475569;">
-          ${d.department_name || 'Sede Principal'}
+          ${escapeAdminHTML(d.department_name || 'Sede Principal')}
         </td>
         <td>
-          <strong>${d.combo_name}</strong> ${weightBadge}
+          <strong>${escapeAdminHTML(d.combo_name)}</strong> ${weightBadge}
         </td>
         <td>${methodBadge}</td>
         <td>${offlineBadge}</td>
@@ -786,13 +800,13 @@ window.openSecurityDossier = async function(workerId) {
       passkeysHtml += `
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.75rem; margin-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center;">
           <div>
-            <div style="font-weight: 700; color: #0f172a;">📱 ${p.device_name}</div>
-            <div class="text-mono" style="font-size: 0.7rem; color: #64748b;">${p.credential_id}</div>
+            <div style="font-weight: 700; color: #0f172a;">📱 ${escapeAdminHTML(p.device_name)}</div>
+            <div class="text-mono" style="font-size: 0.7rem; color: #64748b;">${escapeAdminHTML(p.credential_id)}</div>
             <div style="font-size: 0.7rem; color: #475569;">Firmas emitidas: ${p.sign_count} &middot; Enrolado: ${new Date(p.enrolled_at).toLocaleDateString()}</div>
           </div>
           <div>
             ${p.status === 'active' 
-              ? `<button class="btn btn-danger" style="font-size: 0.7rem; padding: 0.3rem 0.6rem;" onclick="revokePasskey('${p.credential_id}', '${worker.id}')">Revocar (Extravío)</button>`
+              ? `<button class="btn btn-danger" data-credential-id="${escapeAdminHTML(p.credential_id)}" data-worker-id="${escapeAdminHTML(worker.id)}" style="font-size: 0.7rem; padding: 0.3rem 0.6rem;" onclick="revokePasskey(this.dataset.credentialId, this.dataset.workerId)">Revocar (Extravío)</button>`
               : '<span class="badge badge-revoked">Revocada</span>'}
           </div>
         </div>
@@ -804,10 +818,10 @@ window.openSecurityDossier = async function(workerId) {
       nfcHtml += `
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.75rem; margin-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center;">
           <div>
-            <div class="text-mono" style="font-weight: 700; color: #0284c7;">💳 UID: ${n.card_uid}</div>
+            <div class="text-mono" style="font-weight: 700; color: #0284c7;">💳 UID: ${escapeAdminHTML(n.card_uid)}</div>
             <div style="font-size: 0.7rem; color: #64748b;">Emitida: ${new Date(n.issued_at).toLocaleDateString()}</div>
           </div>
-          <span class="badge ${n.status === 'active' ? 'badge-nfc' : 'badge-revoked'}">${n.status.toUpperCase()}</span>
+          <span class="badge ${n.status === 'active' ? 'badge-nfc' : 'badge-revoked'}">${escapeAdminHTML(n.status.toUpperCase())}</span>
         </div>
       `;
     });
@@ -824,21 +838,26 @@ window.openSecurityDossier = async function(workerId) {
     const dInitials = dNameParts.length >= 2 
       ? (dNameParts[0][0] + dNameParts[dNameParts.length - 1][0]).toUpperCase()
       : dNameParts[0].substring(0, 2).toUpperCase();
-    const safeWorkerName = (worker.full_name || '').replace(/'/g, "\\'");
+    const safeWorkerName = escapeAdminHTML(worker.full_name || '');
+    const safeWorkerDocument = escapeAdminHTML(worker.document_id || '');
+    const rawDossierAvatar = String(worker.avatar_url || '');
+    const safeDossierAvatar = /^(https:\/\/|\/(?!\/)|data:image\/(?:png|jpeg|webp|gif);base64,)/i.test(rawDossierAvatar)
+      ? escapeAdminHTML(rawDossierAvatar)
+      : '';
 
     let dossierPhotoHtml = '';
-    if (worker.avatar_url && worker.avatar_url.trim().length > 0) {
+    if (safeDossierAvatar) {
       dossierPhotoHtml = `
-        <div style="position: relative; flex-shrink: 0; cursor: pointer;" onclick="window.previewWorkerPhoto('${worker.avatar_url}', '${safeWorkerName}', '${worker.document_id}', true)" title="Clic para ampliar fotografía">
-          <img src="${worker.avatar_url}" alt="${worker.full_name}" 
+        <div style="position: relative; flex-shrink: 0; cursor: pointer;" data-photo-url="${safeDossierAvatar}" data-worker-name="${safeWorkerName}" data-document-id="${safeWorkerDocument}" onclick="window.previewWorkerPhoto(this.dataset.photoUrl, this.dataset.workerName, this.dataset.documentId, true)" title="Clic para ampliar fotografía">
+          <img src="${safeDossierAvatar}" alt="${safeWorkerName}"
                style="width: 68px; height: 68px; border-radius: 12px; object-fit: cover; border: 2.5px solid #0284c7; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.15);" />
           <span style="position: absolute; bottom: -4px; right: -4px; background: #10b981; color: white; border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; border: 2px solid #fff;" title="Fotografía Biométrica Formalizada">✓</span>
         </div>
       `;
     } else {
       dossierPhotoHtml = `
-        <div style="width: 68px; height: 68px; border-radius: 12px; background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: 1.25rem; flex-shrink: 0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.15); border: 2px solid #cbd5e1; cursor: pointer;" onclick="window.previewWorkerPhoto('', '${safeWorkerName}', '${worker.document_id}', false)" title="Sin fotografía formalizada">
-          ${dInitials}
+        <div style="width: 68px; height: 68px; border-radius: 12px; background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: 1.25rem; flex-shrink: 0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.15); border: 2px solid #cbd5e1; cursor: pointer;" data-worker-name="${safeWorkerName}" data-document-id="${safeWorkerDocument}" onclick="window.previewWorkerPhoto('', this.dataset.workerName, this.dataset.documentId, false)" title="Sin fotografía formalizada">
+          ${escapeAdminHTML(dInitials)}
           <span style="font-size: 0.52rem; font-weight: 700; opacity: 0.9; margin-top: 1px; letter-spacing: 0.5px;">SIN FOTO</span>
         </div>
       `;
@@ -850,11 +869,11 @@ window.openSecurityDossier = async function(workerId) {
         deviceLockHtml = `
           <div style="background: rgba(2, 132, 199, 0.08); border: 1.5px solid rgba(56, 189, 248, 0.4); border-radius: 8px; padding: 0.65rem 0.85rem; margin-bottom: 0.65rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-              <strong style="color: #0284c7; font-size: 0.8rem;">🔒 Candado Activo: <span class="text-mono">${lockData.lock_key}</span></strong>
+              <strong style="color: #0284c7; font-size: 0.8rem;">🔒 Candado Activo: <span class="text-mono">${escapeAdminHTML(lockData.lock_key)}</span></strong>
               <span class="badge" style="background: #e0f2fe; color: #0369a1; font-size: 0.65rem; font-weight: 700;">AMARRADO</span>
             </div>
             <div style="font-size: 0.72rem; color: #475569;">
-              Dispositivo: <strong>${lockData.device_label || 'Smartphone Autorizado'}</strong> &middot; IP: ${lockData.ip_address || '127.0.0.1'}<br>
+              Dispositivo: <strong>${escapeAdminHTML(lockData.device_label || 'Smartphone Autorizado')}</strong> &middot; IP: ${escapeAdminHTML(lockData.ip_address || '127.0.0.1')}<br>
               Amarre fijado: ${new Date(lockData.locked_at).toLocaleString()}
             </div>
           </div>
@@ -872,13 +891,13 @@ window.openSecurityDossier = async function(workerId) {
         ${dossierPhotoHtml}
         <div style="flex: 1; min-width: 0;">
           <h4 style="color: #0f172a; font-size: 1.05rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.25rem;">
-            ${worker.full_name}
+            ${escapeAdminHTML(worker.full_name)}
             ${dossierBadge}
           </h4>
           <div style="font-size: 0.78rem; color: #475569; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
-            <span>Cédula: <strong class="text-mono" style="color: #0f172a;">${worker.document_id}</strong></span>
+            <span>Cédula: <strong class="text-mono" style="color: #0f172a;">${safeWorkerDocument}</strong></span>
             <span>&middot;</span>
-            <span>Depto: <strong>${worker.department_name || 'N/A'}</strong></span>
+            <span>Depto: <strong>${escapeAdminHTML(worker.department_name || 'N/A')}</strong></span>
           </div>
           <div style="font-size: 0.72rem; margin-top: 0.35rem;">
             ${worker.avatar_url ? '<span style="color: #059669; font-weight: 600;">📸 Fotografía Biométrica Registrada</span>' : '<span style="color: #d97706; font-weight: 600;">⚠️ Fotografía Pendiente por Formalizar</span>'}
@@ -1108,20 +1127,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btnExportAuditCsv')?.addEventListener('click', () => {
     const campaignId = document.getElementById('auditCampaignFilter')?.value || 'all';
-    const token = sessionStorage.getItem('sgbt_session_token') || localStorage.getItem('sgbt_session_token') || '';
-    window.location.href = `/api/v1/admin/export?format=csv&campaign_id=${encodeURIComponent(campaignId)}&session_token=${encodeURIComponent(token)}`;
+    window.location.href = `/api/v1/admin/export?format=csv&campaign_id=${encodeURIComponent(campaignId)}`;
   });
 
   document.getElementById('btnExportAuditExcel')?.addEventListener('click', () => {
     const campaignId = document.getElementById('auditCampaignFilter')?.value || 'all';
-    const token = sessionStorage.getItem('sgbt_session_token') || localStorage.getItem('sgbt_session_token') || '';
-    window.location.href = `/api/v1/admin/export?format=xlsx&campaign_id=${encodeURIComponent(campaignId)}&session_token=${encodeURIComponent(token)}`;
+    window.location.href = `/api/v1/admin/export?format=xlsx&campaign_id=${encodeURIComponent(campaignId)}`;
   });
 
   document.getElementById('btnExportAuditActa')?.addEventListener('click', () => {
     const campaignId = document.getElementById('auditCampaignFilter')?.value || 'all';
-    const token = sessionStorage.getItem('sgbt_session_token') || localStorage.getItem('sgbt_session_token') || '';
-    window.open(`/api/v1/admin/export?format=acta&campaign_id=${encodeURIComponent(campaignId)}&session_token=${encodeURIComponent(token)}`, '_blank');
+    window.open(`/api/v1/admin/export?format=acta&campaign_id=${encodeURIComponent(campaignId)}`, '_blank');
   });
 
   // ============================================================================

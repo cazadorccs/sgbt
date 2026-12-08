@@ -502,7 +502,7 @@
           </td>
           <td>
             <div style="display: flex; align-items: center; gap: 0.35rem;">
-              <span>${d.combo_icon || '📦'}</span>
+              <span>${escapeHtml(d.combo_icon || '📦')}</span>
               <span style="font-weight: 600;">${escapeHtml(d.combo_name)}</span>
             </div>
           </td>

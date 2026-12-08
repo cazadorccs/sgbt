@@ -26,24 +26,35 @@ window.loadTenantSettings = async function() {
     if (titleH1) titleH1.textContent = tenant.entity_name.toUpperCase();
     if (subtitleP) subtitleP.textContent = `${tenant.slogan || 'Gestión y Despacho de Beneficios Institucionales'} (${tenant.entity_short_name || 'MIPPCI'})`;
     if (loginTitleH2) loginTitleH2.textContent = `${tenant.entity_short_name} - ${tenant.entity_name}`;
-    if (loginSubtitleP) loginSubtitleP.innerHTML = `Acceso Institucional por Rol &middot; ${tenant.slogan || 'Beneficios y Despacho'}`;
+    if (loginSubtitleP) loginSubtitleP.textContent = `Acceso Institucional por Rol · ${tenant.slogan || 'Beneficios y Despacho'}`;
     if (workersDirTitle) workersDirTitle.textContent = `Directorio de Empleados y Padrón Institucional (${tenant.entity_short_name})`;
 
     // 2. Actualizar Logotipo
-    if (tenant.logo_url && tenant.logo_url.trim()) {
+    const rawLogoUrl = String(tenant.logo_url || '').trim();
+    const isSafeLogoUrl = /^https:\/\//i.test(rawLogoUrl)
+      || /^data:image\/(?:png|jpeg|webp);base64,/i.test(rawLogoUrl);
+    if (rawLogoUrl && isSafeLogoUrl) {
+      const makeLogo = (className, alt, style) => {
+        const img = document.createElement('img');
+        img.src = rawLogoUrl;
+        img.alt = alt;
+        if (className) img.className = className;
+        if (style) img.style.cssText = style;
+        return img;
+      };
       if (logoContainer) {
-        logoContainer.innerHTML = `<img src="${tenant.logo_url}" class="brand-logo-img" alt="Logo ${tenant.entity_short_name}" />`;
+        logoContainer.replaceChildren(makeLogo('brand-logo-img', `Logo ${tenant.entity_short_name}`, ''));
       }
       if (loginLogoDiv) {
-        loginLogoDiv.innerHTML = `<img src="${tenant.logo_url}" style="max-height: 70px; max-width: 180px; object-fit: contain; filter: drop-shadow(0 4px 12px rgba(2, 132, 199, 0.25));" alt="Logo Institucional" />`;
+        loginLogoDiv.replaceChildren(makeLogo('', 'Logo Institucional', 'max-height:70px;max-width:180px;object-fit:contain;filter:drop-shadow(0 4px 12px rgba(2,132,199,0.25))'));
       }
       const previewBox = document.getElementById('brandingLogoPreviewContainer');
       if (previewBox) {
-        previewBox.innerHTML = `<img src="${tenant.logo_url}" style="max-height: 80px; max-width: 100%; object-fit: contain;" alt="Vista Previa" />`;
+        previewBox.replaceChildren(makeLogo('', 'Vista Previa', 'max-height:80px;max-width:100%;object-fit:contain'));
       }
       const modalPreviewBox = document.getElementById('settingsLogoPreviewBox');
       if (modalPreviewBox) {
-        modalPreviewBox.innerHTML = `<img src="${tenant.logo_url}" style="max-height: 70px; max-width: 100%; object-fit: contain;" alt="Vista Previa" />`;
+        modalPreviewBox.replaceChildren(makeLogo('', 'Vista Previa', 'max-height:70px;max-width:100%;object-fit:contain'));
       }
     } else {
       if (logoContainer && !logoContainer.querySelector('img')) {
@@ -80,18 +91,19 @@ window.loadTenantSettings = async function() {
     // 5. Poblar selects dependientes
     const deptSelect = document.getElementById('newWorkerDepartment');
     if (deptSelect && departments) {
-      deptSelect.innerHTML = '<option value="">-- Sin Departamento Asignado --</option>';
+      deptSelect.replaceChildren(new Option('-- Sin Departamento Asignado --', ''));
       departments.forEach(d => {
-        deptSelect.innerHTML += `<option value="${d.id}">${d.name} (${d.code})</option>`;
+        const option = new Option(`${d.name} (${d.code})`, d.id);
+        deptSelect.appendChild(option);
       });
     }
 
     const filterDeptSelect = document.getElementById('filterDepartmentSelect');
     if (filterDeptSelect && departments) {
       const curVal = filterDeptSelect.value;
-      filterDeptSelect.innerHTML = '<option value="">🏢 Todos los Departamentos</option>';
+      filterDeptSelect.replaceChildren(new Option('🏢 Todos los Departamentos', ''));
       departments.forEach(d => {
-        filterDeptSelect.innerHTML += `<option value="${d.id}">${d.name}</option>`;
+        filterDeptSelect.appendChild(new Option(d.name, d.id));
       });
       if (curVal) filterDeptSelect.value = curVal;
     }
@@ -739,9 +751,14 @@ window.setupDelegationModal = function() {
       const qrDisplay = document.getElementById('delegationQrDisplay');
 
       if (summary) {
+        const escape = value => window.escapeHTML
+          ? window.escapeHTML(value)
+          : String(value ?? '').replace(/[&<>"']/g, char => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+          }[char]));
         summary.innerHTML = `
-          Titular: <strong>${data.delegation.beneficiary_name}</strong> (${data.delegation.beneficiary_doc})<br>
-          Retira Delegado: <strong>${data.delegation.delegate_name}</strong> (${data.delegation.delegate_doc})<br>
+          Titular: <strong>${escape(data.delegation.beneficiary_name)}</strong> (${escape(data.delegation.beneficiary_doc)})<br>
+          Retira Delegado: <strong>${escape(data.delegation.delegate_name)}</strong> (${escape(data.delegation.delegate_doc)})<br>
           Válido hasta: <span class="text-mono" style="color: #0284c7;">${new Date(data.delegation.valid_until).toLocaleString('es-VE')}</span>
         `;
       }
