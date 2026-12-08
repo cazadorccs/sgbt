@@ -75,13 +75,19 @@ Bolsa/
 | `PORT` | Número | No | Puerto de escucha HTTP del servidor local. | `3000` |
 | `NODE_ENV` | Texto | No | Entorno de ejecución (`development`, `test` o `production`). | `production` |
 | `APP_URL` | URL | No | URL pública canónica autorizada para CORS. | `https://sgbt-bice.vercel.app` |
+| `APP_ALLOWED_ORIGINS` | Lista de URL | No | Orígenes CORS adicionales exactos, separados por coma; no admite comodines. | `https://admin.mippci.gob.ve` |
 | `SUPABASE_URL` | URL | Sí | Dirección del proyecto en Supabase Cloud. | `https://xxxx.supabase.co` |
 | `SUPABASE_ANON_KEY` | JWT | Sí | Clave anónima pública de Supabase. | `eyJhbGci...` |
-| `SUPABASE_SERVICE_KEY` | JWT | Sí | Clave con privilegios de servicio (Service Role). | `eyJhbGci...` |
-| `ADMIN_ACCESS_SECRET` | Texto | Sí | PIN de seguridad administrativo exclusivo para `/coseg`. | `0578` (o secreto de producción) |
-| `SESSION_JWT_SECRET` | Texto | Sí | Secreto para firma de tokens JWT de sesión (mínimo 32 caracteres). | `clave-secreta-institucional-mippci-2026` |
-| `MAGIC_LINK_SECRET` | Texto | No | Secreto para tokens temporales de enrolamiento. | `secreto-magic-link-2026` |
-| `DELEGATION_SECRET` | Texto | No | Secreto para tokens de delegación de supervisores. | `secreto-delegacion-supervisores-2026` |
+| `SUPABASE_SERVICE_ROLE_KEY` | JWT | Sí | Clave privada de servicio; nunca debe publicarse en el cliente. | Secreto administrado |
+| `DATABASE_URL` / `POSTGRES_URL_NON_POOLING` | URI PostgreSQL | Sí para migraciones y conexión directa | Cadena `postgresql://` con contraseña de base de datos. No es equivalente a `SUPABASE_URL`, que es REST. | Secreto administrado |
+| `ADMIN_ACCESS_SECRET` | Texto | Sí en producción | Secreto administrativo exclusivo para `/coseg`; no se acepta el PIN de demostración en producción. | Sin valor predeterminado; configure un secreto privado |
+| `SESSION_JWT_SECRET` | Texto | Sí | Secreto dedicado para firma de sesiones, mínimo 32 caracteres; no se deriva de claves públicas de Supabase. | Sin valor predeterminado en producción |
+| `PAYROLL_WEBHOOK_SECRET` | Texto | Sí en producción | Clave HMAC de nómina, mínimo 32 caracteres; no hay firma demo ni valor de respaldo en producción. | Secreto aleatorio administrado |
+| `SYSTEM_SETUP_SECRET` | Texto | Sí para instalación inicial en producción | Clave de un solo uso para el asistente de instalación. | Secreto aleatorio administrado |
+| `SYSTEM_RESET_SECRET` | Texto | Sí para reinicio | Protege operaciones de reinicio junto con la frase de confirmación. | Secreto administrado |
+| `SYSTEM_RESET_PHRASE` | Texto | Sí para reinicio | Frase específica de confirmación de puesta a cero. | Valor privado administrado |
+| `FINGERPRINT_TEMPLATE_ENCRYPTION_KEY` | Base64 | Sí para enrolar huellas | Clave de 32 bytes para AES-256-GCM. La migración de plantillas existentes es manual y crea una copia de respaldo. | Secreto generado y respaldado |
+| `SUPABASE_FINGERPRINT_ENUM_ENABLED` | Booleano | Solo después de migración Supabase | Habilita el enum biométrico después de aplicar `backend/supabase_migrations/2026_12_07_add_campaign_id.sql`. | `false` |
 | `VAPID_PUBLIC_KEY` | Base64URL | No | Clave pública ECDSA P-256 para Web Push (auto-generada si se omite). | `BMQ6_w2vN...` |
 | `VAPID_PRIVATE_KEY` | Base64URL | No | Clave privada ECDSA P-256 para firma de alertas Web Push. | `SGBT_PRIV...` |
 

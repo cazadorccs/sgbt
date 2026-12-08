@@ -38,7 +38,7 @@ DO $$ BEGIN
         CREATE TYPE nfc_card_status_enum AS ENUM ('active', 'revoked', 'lost');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'verification_method_enum') THEN
-        CREATE TYPE verification_method_enum AS ENUM ('passkey_qr', 'nfc_card', 'supervisor_override');
+        CREATE TYPE verification_method_enum AS ENUM ('passkey_qr', 'nfc_card', 'supervisor_override', 'fingerprint_zk4500');
     END IF;
 END $$;
 
@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS daily_entitlements (
     shift entitlement_shift_enum NOT NULL DEFAULT 'jornada_continua',
     status entitlement_status_enum NOT NULL DEFAULT 'pending',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    campaign_id UUID,
     CONSTRAINT uq_worker_daily_entitlement UNIQUE (worker_id, valid_date, shift, combo_id)
 );
 
@@ -144,8 +145,12 @@ CREATE TABLE IF NOT EXISTS deliveries (
     override_reason VARCHAR(255),
     is_offline_sync BOOLEAN NOT NULL DEFAULT FALSE,
     delivered_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    synced_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    synced_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    campaign_id UUID
 );
+
+CREATE INDEX IF NOT EXISTS idx_daily_entitlements_campaign ON daily_entitlements(campaign_id);
+CREATE INDEX IF NOT EXISTS idx_deliveries_campaign ON deliveries(campaign_id);
 
 -- =============================================================================
 -- 10. ÍNDICE CRIPTOGRÁFICO ANTI-DUPLICIDAD ESTRICTO (REGLA DE ORO)
