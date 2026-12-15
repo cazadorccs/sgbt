@@ -3,7 +3,7 @@
 // Garantiza funcionamiento al 100% en sótanos y almacenes sin señal celular
 // ============================================================================
 
-const CACHE_NAME = 'mippci-bienestar-v4.2-stale-while-revalidate';
+const CACHE_NAME = 'mippci-bienestar-v4.9-stale-while-revalidate';
 const STATIC_ASSETS = [
   '/',
   '/coseg',
@@ -95,7 +95,7 @@ self.addEventListener('fetch', (event) => {
 
   // A) Rutas de la API (/api/...)
   if (url.pathname.startsWith('/api/')) {
-    if (url.pathname.includes('/daily-pack') || url.pathname.includes('/admin/combos')) {
+    if (url.pathname.includes('/daily-pack')) {
       event.respondWith(
         fetch(event.request)
           .then((networkResponse) => {

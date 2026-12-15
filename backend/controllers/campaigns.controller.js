@@ -7,6 +7,7 @@ const { supabase } = require('../supabase');
 const { cache } = require('../services/cache.service');
 const { hydrateCampaignsIntoLocalDb } = require('../services/campaign_sync.service');
 const { getCampaignPeriodMetrics } = require('../services/campaign_metrics.service');
+const rosterService = require('../services/roster.service');
 
 const SYNC_CAMPAIGNS_STORE_UUID = 'c0000000-ca11-4000-8000-000000000001';
 
@@ -223,12 +224,19 @@ const getCampaigns = async (req, res) => {
       const assignedPointsSet = new Set(campCombos.map(c => c.distribution_point_id).filter(Boolean));
       const isSinglePoint = assignedPointsSet.size <= 1;
 
+      // Beneficiarios: usar el padrón aprobado de la jornada si existe; si no, contar el directorio maestro
+      const roster = rosterService.getActiveRoster(db, camp.id);
+      const rosterCount = rosterService.getActiveRosterCount(db, camp.id);
+      const rosterLoaded = rosterCount !== null && rosterCount !== undefined;
+
       let workerCondition = "status = 'active' AND document_id NOT IN ('V-99995001', 'V-18456123', 'V-11123987', 'V-00000000', '00000000', '')";
       if (camp.target_group === 'activo') workerCondition += " AND worker_type = 'activo'";
       else if (camp.target_group === 'jubilado') workerCondition += " AND worker_type IN ('jubilado', 'pensionado')";
       else if (camp.target_group === 'contratado') workerCondition += " AND worker_type = 'contratado'";
 
-      const totalEligible = db.prepare(`SELECT COUNT(*) as count FROM workers WHERE ${workerCondition}`).get().count;
+      const totalEligible = rosterLoaded
+        ? rosterCount
+        : db.prepare(`SELECT COUNT(*) as count FROM workers WHERE ${workerCondition}`).get().count;
 
       const { entitlements, deliveryStats } = getCampaignPeriodMetrics(
         db,
@@ -238,9 +246,9 @@ const getCampaigns = async (req, res) => {
 
       const rawAssigned = entitlements ? (entitlements.total_entitlements || 0) : 0;
       const hasCampaignComboScope = campCombos.length > 0 || Boolean(camp.combo_id);
-      const assignedCount = hasCampaignComboScope && rawAssigned > 0
-        ? rawAssigned
-        : totalEligible;
+      const assignedCount = rosterLoaded
+        ? rosterCount
+        : (hasCampaignComboScope && rawAssigned > 0 ? rawAssigned : totalEligible);
 
       let claimedCount = Math.max(
         entitlements ? (entitlements.claimed_count || 0) : 0,
@@ -301,6 +309,10 @@ const getCampaigns = async (req, res) => {
         combos_count: campCombosWithMetrics.length,
         is_single_point: isSinglePoint,
         total_eligible: totalEligible,
+        roster_loaded: rosterLoaded,
+        roster_version: roster ? roster.version : null,
+        roster_source: roster ? roster.source : null,
+        roster_total: roster ? roster.total_beneficiaries : null,
         assigned_count: assignedCount,
         claimed_count: claimedCount,
         pending_count: pendingCount,

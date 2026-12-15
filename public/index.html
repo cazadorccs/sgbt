@@ -1171,6 +1171,33 @@
           </div>
         </div>
 
+        <!-- LISTADO DE TODAS LAS JORNADAS INSTITUCIONALES -->
+        <div class="glass-panel" style="margin-bottom: 1.5rem; padding: 1.25rem 1.5rem; box-shadow: var(--shadow-floating);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+            <div>
+              <h4 style="font-size: 1.1rem; font-weight: 800; color: var(--text-main); margin: 0;">
+                📅 Jornadas Institucionales
+              </h4>
+              <p style="font-size: 0.8rem; color: var(--text-dim); margin: 0.2rem 0 0 0;">
+                Todas las jornadas por orden cronológico; la jornada activa aparece primero. Indicadores diferenciados por nómina y combos asignados.
+              </p>
+            </div>
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+              <button id="btnAuditRootPayrollFile" class="btn btn-outline" style="font-size: 0.8rem; font-weight: 700; border-color: #f59e0b; color: #b45309;">
+                📂 Auditar padrón (Excel)
+              </button>
+              <button id="btnRefreshJornadasList" class="btn btn-outline" style="font-size: 0.8rem; font-weight: 700;">
+                🔄 Refrescar
+              </button>
+            </div>
+          </div>
+          <div id="jornadasSummaryList" style="display: flex; flex-direction: column; gap: 0.9rem;">
+            <div style="text-align: center; color: #64748b; padding: 1.5rem; font-size: 0.85rem;">
+              ⏳ Cargando jornadas…
+            </div>
+          </div>
+        </div>
+
         <!-- SECCIÓN PRINCIPAL: BÚSQUEDA Y FICHA DE DESPACHO -->
         <div style="display: grid; grid-template-columns: 1fr; gap: 1.5rem;">
           
@@ -3577,11 +3604,11 @@ Listo para recibir transacciones de nómina institucional...
   <script src="/js/modules/beneficiary.js?v=4.3"></script>
   <script src="/js/modules/distributor.js?v=4.1"></script>
   <script src="/js/modules/admin.js?v=3.5"></script>
-  <script src="/js/modules/manual_dispatch.js?v=3.9"></script>
+  <script src="/js/modules/manual_dispatch.js?v=4.4"></script>
   <script src="/js/modules/department_batches.js?v=4.5"></script>
   <script src="/js/modules/ministerial_audit.js?v=5.1"></script>
   <script src="/js/modules/payroll.js?v=3.3"></script>
-  <script src="/js/modules/combos.js?v=3.3"></script>
+  <script src="/js/modules/combos.js?v=3.6"></script>
   <script src="/js/modules/notifications.js?v=3.2"></script>
   <script src="/js/modules/share.js?v=3.4"></script>
   <script src="/js/modules/settings.js?v=3.3"></script>

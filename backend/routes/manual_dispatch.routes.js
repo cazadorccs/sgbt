@@ -17,6 +17,13 @@ router.post('/manual-dispatch/incorporate', requireRole('supervisor', 'admin', '
 // KPIs y despachos recientes de hoy (Mesa de despacho / Supervisión / Monitor en vivo)
 router.get('/manual-dispatch/today-summary', authenticate, controller.getTodayStatsAndRecent);
 
+// Listado de todas las jornadas con indicadores por nómina y combos asignados
+router.get('/manual-dispatch/jornadas-summary', authenticate, controller.getJornadasSummary);
+
+// Padrón institucional versionado por jornada (directorio único + snapshot)
+router.get('/manual-dispatch/rosters/:id', authenticate, controller.getCampaignRoster);
+router.post('/manual-dispatch/rosters/:id/snapshot', requireRole('admin', 'director', 'supervisor'), controller.snapshotCampaignRoster);
+
 // Reinicio de entregas a 0 (Exclusivo Administrador General / Director / Supervisor con PIN)
 router.post('/manual-dispatch/reset-deliveries', requireRole('supervisor', 'admin', 'director'), controller.resetDeliveriesAction);
 

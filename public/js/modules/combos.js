@@ -230,6 +230,8 @@ function attachComboCardActionListeners() {
   document.querySelectorAll('.btn-toggle-combo').forEach(btn => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
+      if (btn.dataset.busy === '1') return;
+      btn.dataset.busy = '1';
       const id = btn.getAttribute('data-id');
       btn.disabled = true;
       try {
@@ -243,12 +245,23 @@ function attachComboCardActionListeners() {
           });
           res = await resp.json();
         }
-        if (window.Toast && typeof window.Toast.success === 'function') {
-          window.Toast.success(res.message);
-        } else if (typeof window.showToast === 'function') {
-          window.showToast(res.message, 'success');
+
+        // Actualización optimista inmediata de la ficha con el estado devuelto
+        if (res && typeof res.is_active !== 'undefined') {
+          const idx = cachedCombos.findIndex(item => item.id === id);
+          if (idx !== -1) {
+            cachedCombos[idx].is_active = res.is_active ? 1 : 0;
+            if (typeof renderCombosView === 'function') renderCombosView();
+          }
         }
-        if (typeof SoundManager !== 'undefined' && SoundManager.playSuccess) SoundManager.playSuccess();
+
+        const isPartial = !!(res && res.cloud_synced === false);
+        if (window.Toast && typeof window.Toast[isPartial ? 'warning' : 'success'] === 'function') {
+          window.Toast[isPartial ? 'warning' : 'success'](res.message);
+        } else if (typeof window.showToast === 'function') {
+          window.showToast(res.message, isPartial ? 'warning' : 'success');
+        }
+        if (!isPartial && typeof SoundManager !== 'undefined' && SoundManager.playSuccess) SoundManager.playSuccess();
         await loadCombosCatalog();
         if (typeof window.refreshPortalData === 'function') await window.refreshPortalData();
         if (window.ManualDispatch && typeof window.ManualDispatch.loadTodaySummary === 'function') {
@@ -264,6 +277,7 @@ function attachComboCardActionListeners() {
         }
       } finally {
         btn.disabled = false;
+        delete btn.dataset.busy;
       }
     });
   });
@@ -283,39 +297,71 @@ function attachComboCardActionListeners() {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const id = btn.getAttribute('data-id');
-      if (!confirm('¿Desea eliminar o retirar este beneficio del catálogo activo?')) return;
-      btn.disabled = true;
-      try {
-        let delData;
-        if (window.API && typeof window.API.delete === 'function') {
-          delData = await window.API.delete(`/api/v1/admin/combos/${id}`);
-        } else {
-          const resp = await fetch(`/api/v1/admin/combos/${id}`, { method: 'DELETE' });
-          delData = await resp.json();
-        }
-        if (window.Toast && typeof window.Toast.info === 'function') {
-          window.Toast.info(delData.message || 'Beneficio eliminado');
-        } else if (typeof window.showToast === 'function') {
-          window.showToast(delData.message || 'Beneficio eliminado', 'info');
-        }
-        await loadCombosCatalog();
-        if (typeof window.refreshPortalData === 'function') await window.refreshPortalData();
-        if (window.ManualDispatch && typeof window.ManualDispatch.loadTodaySummary === 'function') {
-          await window.ManualDispatch.loadTodaySummary();
-        }
-        window.dispatchEvent(new CustomEvent('combos:updated', { detail: delData }));
-      } catch (err) {
-        console.error('[DELETE COMBO ERROR]', err);
-        if (window.Toast && typeof window.Toast.error === 'function') {
-          window.Toast.error('Error al eliminar beneficio: ' + err.message);
-        } else if (typeof window.showToast === 'function') {
-          window.showToast('Error al eliminar beneficio: ' + err.message, 'error');
-        }
-      } finally {
-        btn.disabled = false;
-      }
+      await handleComboDelete(id, btn);
     });
   });
+}
+
+// Handler unificado para eliminar combo con lógica de soft/hard delete
+async function handleComboDelete(id, btn) {
+  if (btn.dataset.busy === '1') return;
+  btn.dataset.busy = '1';
+  btn.disabled = true;
+  try {
+    let delData;
+    const deleteUrl = `/api/v1/admin/combos/${id}`;
+    if (window.API && typeof window.API.delete === 'function') {
+      delData = await window.API.delete(deleteUrl);
+    } else {
+      const resp = await fetch(deleteUrl, { method: 'DELETE' });
+      delData = await resp.json();
+    }
+
+    console.log('[DELETE COMBO RESPONSE]', delData);
+
+    // Si el combo tenía historial y se hizo soft delete, preguntar si forzar hard delete
+    if (delData.hasHistory && delData.action === 'deactivated') {
+      const forceConfirm = confirm(
+        '⚠️ Este combo tiene historial de entregas/jornadas.\n\n' +
+        'Se ha desactivado (soft delete) para conservar la trazabilidad.\n\n' +
+        '¿Desea ELIMINARLO DEFINITIVAMENTE (hard delete)?\n' +
+        'Esto borrará el combo y sus vínculos a jornadas permanentemente.'
+      );
+      if (forceConfirm) {
+        // Segunda llamada con force=true
+        const forceUrl = `/api/v1/admin/combos/${id}?force=true`;
+        if (window.API && typeof window.API.delete === 'function') {
+          delData = await window.API.delete(forceUrl);
+        } else {
+          const resp = await fetch(forceUrl, { method: 'DELETE' });
+          delData = await resp.json();
+        }
+      }
+    }
+
+    const isPartial = !!(delData && delData.cloud_synced === false);
+    if (window.Toast && typeof window.Toast[isPartial ? 'warning' : 'info'] === 'function') {
+      window.Toast[isPartial ? 'warning' : 'info'](delData.message || 'Beneficio procesado');
+    } else if (typeof window.showToast === 'function') {
+      window.showToast(delData.message || 'Beneficio procesado', isPartial ? 'warning' : 'info');
+    }
+    await loadCombosCatalog();
+    if (typeof window.refreshPortalData === 'function') await window.refreshPortalData();
+    if (window.ManualDispatch && typeof window.ManualDispatch.loadTodaySummary === 'function') {
+      await window.ManualDispatch.loadTodaySummary();
+    }
+    window.dispatchEvent(new CustomEvent('combos:updated', { detail: delData }));
+  } catch (err) {
+    console.error('[DELETE COMBO ERROR]', err);
+    if (window.Toast && typeof window.Toast.error === 'function') {
+      window.Toast.error('Error al eliminar beneficio: ' + err.message);
+    } else if (typeof window.showToast === 'function') {
+      window.showToast('Error al eliminar beneficio: ' + err.message, 'error');
+    }
+  } finally {
+    btn.disabled = false;
+    delete btn.dataset.busy;
+  }
 }
 
 window.renderCombosView = function() {
@@ -524,7 +570,7 @@ window.loadCombosCatalog = async function() {
 
   try {
     const [combosRes, campaignsRes] = await Promise.allSettled([
-      API.get('/api/v1/admin/combos'),
+      API.get('/api/v1/admin/combos?_t=' + Date.now()),
       API.get('/api/v1/admin/campaigns')
     ]);
 
@@ -580,6 +626,10 @@ window.openCreateComboModal = async function(preset = null) {
     activeLabel.style.color = '#16a34a';
   }
 
+  // Establecer icono por defecto para nuevo combo
+  const iconSelect = document.getElementById('comboIconSelect');
+  if (iconSelect) iconSelect.value = '🍱';
+
   if (typeof populateComboCampaignModalSelect === 'function') {
     await populateComboCampaignModalSelect('');
   }
@@ -587,6 +637,7 @@ window.openCreateComboModal = async function(preset = null) {
   if (preset === 'escolares') {
     const nameInput = document.getElementById('comboNameInput');
     const catSelect = document.getElementById('comboCategorySelect');
+    const iconSelect = document.getElementById('comboIconSelect');
     const logSelect = document.getElementById('comboLogisticSelect');
     const itemsInput = document.getElementById('comboItemsInput');
     const mesaInput = document.getElementById('comboMesaInput');
@@ -596,6 +647,7 @@ window.openCreateComboModal = async function(preset = null) {
 
     if (nameInput) nameInput.value = 'Combo Escolar "Paso a Clases" MIPPCI';
     if (catSelect) catSelect.value = 'utiles_escolares';
+    if (iconSelect) iconSelect.value = '🎒';
     if (logSelect) logSelect.value = 'Almacén Seco / Logística Estándar';
     if (itemsInput) itemsInput.value = '6 Cuadernos engrapados, 1 Morral tricolor impermeable, 1 Caja de lápices grafito 2B, 1 Juego de geometría, 1 Caja de creyones de madera, 1 Pega blanca líquida, 1 Tijera escolar, 1 Sacapuntas';
     if (mesaInput) mesaInput.value = 'Mesa 3 - Educación & Familia';
@@ -605,6 +657,7 @@ window.openCreateComboModal = async function(preset = null) {
   } else if (preset === 'higienico') {
     const nameInput = document.getElementById('comboNameInput');
     const catSelect = document.getElementById('comboCategorySelect');
+    const iconSelect = document.getElementById('comboIconSelect');
     const logSelect = document.getElementById('comboLogisticSelect');
     const itemsInput = document.getElementById('comboItemsInput');
     const mesaInput = document.getElementById('comboMesaInput');
@@ -614,6 +667,7 @@ window.openCreateComboModal = async function(preset = null) {
 
     if (nameInput) nameInput.value = 'Combo Higiénico y Aseo Personal Institucional';
     if (catSelect) catSelect.value = 'combo_higienico';
+    if (iconSelect) iconSelect.value = '🧼';
     if (logSelect) logSelect.value = 'Almacén Seco / Logística Estándar';
     if (itemsInput) itemsInput.value = '4 Jabones de tocador en barra, 2 Cremas dentales con flúor, 2 Champús hidratantes, 2 Desodorantes en roll-on, 4 Rollos de papel higiénico, 1 Jabón lavaplatos líquido, 1 Detergente en polvo multiuso';
     if (mesaInput) mesaInput.value = 'Mesa 2 - Higiene & Aseo';
@@ -637,6 +691,7 @@ window.openEditComboModal = async function(combo) {
   const idInput = document.getElementById('comboIdInput');
   const nameInput = document.getElementById('comboNameInput');
   const catSelect = document.getElementById('comboCategorySelect');
+  const iconSelect = document.getElementById('comboIconSelect');
   const logSelect = document.getElementById('comboLogisticSelect');
   const itemsInput = document.getElementById('comboItemsInput');
   const mesaInput = document.getElementById('comboMesaInput');
@@ -651,6 +706,7 @@ window.openEditComboModal = async function(combo) {
   if (idInput) idInput.value = combo.id;
   if (nameInput) nameInput.value = combo.name || '';
   if (catSelect) catSelect.value = combo.category || 'bolsa_viveres';
+  if (iconSelect) iconSelect.value = combo.icon || '🍱';
   if (logSelect) logSelect.value = combo.dietary_info || 'Almacén Seco / Logística Estándar';
   if (itemsInput) itemsInput.value = combo.items_detail || combo.description || '';
   if (mesaInput) mesaInput.value = combo.mesa_name || '';
@@ -784,6 +840,7 @@ window.initCombosManagement = function() {
     const comboId = document.getElementById('comboIdInput')?.value;
     const name = document.getElementById('comboNameInput')?.value?.trim();
     const category = document.getElementById('comboCategorySelect')?.value;
+    const icon = document.getElementById('comboIconSelect')?.value || '🍱';
     const logistic = document.getElementById('comboLogisticSelect')?.value;
     const items = document.getElementById('comboItemsInput')?.value?.trim();
     const mesa = document.getElementById('comboMesaInput')?.value?.trim();
@@ -801,6 +858,7 @@ window.initCombosManagement = function() {
     const payload = {
       name,
       category,
+      icon,
       description: items,
       items_detail: items,
       dietary_info: logistic,
@@ -1507,6 +1565,10 @@ window.loadCampaigns = async function() {
             <div style="font-size: 0.72rem; color: #64748b; line-height: 1.35;">
               ${escapeCampaignHTML(c.description || 'Despacho institucional conforme al cronograma programado.')}
             </div>
+            ${c.roster_loaded ? `
+              <div style="margin-top:0.5rem; font-size:0.7rem; color:#047857; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:6px; padding:0.32rem 0.5rem; font-weight:700;">
+                📋 Padrón utilizado: v${escapeCampaignHTML(String(c.roster_version))} · ${Number(c.roster_total || c.total_eligible || 0).toLocaleString()} beneficiarios${c.roster_source === 'root_excel_file' ? ' (bd-dic.xlsx)' : ''}
+              </div>` : ''}
           </div>
 
           <!-- CUADRO DE MÉTRICAS CON DESCUENTO AUTOMÁTICO -->
@@ -1779,6 +1841,12 @@ window.loadCampaigns = async function() {
 
 window.setupCampaignsManagement = function() {
   const modal = document.getElementById('createCampaignModalBackdrop');
+  // Las plantillas de modales se inyectan de forma asíncrona: esperar a que existan antes de enlazar.
+  if (!modal) return;
+  // Evitar configuración múltiple que causa event listeners duplicados
+  if (modal.dataset.campaignsSetupDone === '1') return;
+  modal.dataset.campaignsSetupDone = '1';
+
   const btnOpen = document.getElementById('btnOpenCreateCampaignModal');
   const btnClose = document.getElementById('btnCloseCreateCampaignModal');
   const btnCancel = document.getElementById('btnCancelCreateCampaign');
@@ -1792,28 +1860,28 @@ window.setupCampaignsManagement = function() {
   const pointSelect = document.getElementById('campaignPointSelect');
   const customCheck = document.getElementById('toggleCustomComboPointsCheck');
 
-  pointSelect?.addEventListener('change', () => {
+  const handlePointChange = () => {
     if (typeof window.renderComboPointsAssignment === 'function') {
       window.renderComboPointsAssignment();
     }
-  });
+  };
 
-  comboSelect?.addEventListener('change', () => {
+  const handleComboChange = () => {
     if (typeof window.renderComboPointsAssignment === 'function') {
       window.renderComboPointsAssignment();
     }
-  });
+  };
 
-  customCheck?.addEventListener('change', () => {
+  const handleCustomCheckChange = () => {
     if (typeof window.renderComboPointsAssignment === 'function') {
       window.renderComboPointsAssignment();
     }
-  });
+  };
 
-  btnOpen?.addEventListener('click', (e) => {
+  const handleOpenClick = (e) => {
     e.preventDefault();
     window.openCreateCampaignModal();
-  });
+  };
 
   const closeModal = () => {
     const editIdInput = document.getElementById('editCampaignId');
@@ -1830,6 +1898,12 @@ window.setupCampaignsManagement = function() {
     if (cbPanel) cbPanel.style.display = 'none';
     modal?.classList.remove('active');
   };
+
+  // Registrar event listeners usando funciones nombradas
+  pointSelect?.addEventListener('change', handlePointChange);
+  comboSelect?.addEventListener('change', handleComboChange);
+  customCheck?.addEventListener('change', handleCustomCheckChange);
+  btnOpen?.addEventListener('click', handleOpenClick);
   btnClose?.addEventListener('click', closeModal);
   btnCancel?.addEventListener('click', closeModal);
 
@@ -1992,6 +2066,12 @@ window.setupCampaignsManagement = function() {
 };
 
 window.setupCampaignInlineComboManagement = function() {
+  const modal = document.getElementById('createCampaignModalBackdrop');
+  if (!modal) return;
+  // Evitar configuración múltiple que causa event listeners duplicados
+  if (modal.dataset.campaignInlineSetupDone === '1') return;
+  modal.dataset.campaignInlineSetupDone = '1';
+
   const btnAdd = document.getElementById('btnAddComboFromCampaign');
   const panel = document.getElementById('comboFormPanelFromCampaign');
   const btnCancel = document.getElementById('btnCancelComboPanelFromCampaign');
@@ -2013,10 +2093,11 @@ window.setupCampaignInlineComboManagement = function() {
     if (weightInput) weightInput.value = '12.0';
   };
 
-  btnCancel?.addEventListener('click', closePanel);
-  btnClose?.addEventListener('click', closePanel);
-
-  btnAdd?.addEventListener('click', (e) => {
+  // Usar funciones nombradas para poder remover listeners si es necesario
+  const handleCancel = () => closePanel();
+  const handleClose = () => closePanel();
+  
+  const handleAdd = (e) => {
     e.preventDefault();
     closePanel();
     const ptPanel = document.getElementById('distributionPointFormPanel');
@@ -2025,9 +2106,9 @@ window.setupCampaignInlineComboManagement = function() {
       panel.style.display = 'block';
       nameInput?.focus();
     }
-  });
+  };
 
-  btnSave?.addEventListener('click', async (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     const name = nameInput?.value?.trim();
     const category = categorySelect?.value || 'bolsa_viveres';
@@ -2101,10 +2182,22 @@ window.setupCampaignInlineComboManagement = function() {
         btnSave.textContent = 'Guardar y Asignar a la Jornada';
       }
     }
-  });
+  };
+
+  // Registrar event listeners usando las funciones nombradas
+  btnCancel?.addEventListener('click', handleCancel);
+  btnClose?.addEventListener('click', handleClose);
+  btnAdd?.addEventListener('click', handleAdd);
+  btnSave?.addEventListener('click', handleSave);
 };
 
 window.setupDistributionPointsManagement = function() {
+  const modal = document.getElementById('createCampaignModalBackdrop');
+  if (!modal) return;
+  // Evitar configuración múltiple que causa event listeners duplicados
+  if (modal.dataset.distributionPointsSetupDone === '1') return;
+  modal.dataset.distributionPointsSetupDone = '1';
+
   const btnAdd = document.getElementById('btnAddDistributionPoint');
   const btnEdit = document.getElementById('btnEditDistributionPoint');
   const panel = document.getElementById('distributionPointFormPanel');
@@ -2130,10 +2223,10 @@ window.setupDistributionPointsManagement = function() {
     if (addressInput) addressInput.value = '';
   };
 
-  btnCancel?.addEventListener('click', closePanel);
-  btnClose?.addEventListener('click', closePanel);
+  const handleCancel = () => closePanel();
+  const handleClose = () => closePanel();
 
-  btnAdd?.addEventListener('click', () => {
+  const handleAdd = () => {
     closePanel();
     if (titleText) titleText.textContent = 'Nueva Sede de Despacho';
     if (btnSaveText) btnSaveText.textContent = 'Guardar y Asignar Sede';
@@ -2141,9 +2234,9 @@ window.setupDistributionPointsManagement = function() {
       panel.style.display = 'block';
       nameInput?.focus();
     }
-  });
+  };
 
-  btnEdit?.addEventListener('click', () => {
+  const handleEdit = () => {
     const currentId = select?.value;
     if (!currentId) {
       window.showToast('Seleccione una sede de despacho de la lista para editarla.', 'warning');
@@ -2164,9 +2257,9 @@ window.setupDistributionPointsManagement = function() {
       panel.style.display = 'block';
       nameInput?.focus();
     }
-  });
+  };
 
-  btnSave?.addEventListener('click', async () => {
+  const handleSave = async () => {
     const editId = idInput?.value.trim();
     const name = nameInput?.value.trim();
     const location_code = codeInput?.value.trim();
@@ -2198,7 +2291,14 @@ window.setupDistributionPointsManagement = function() {
     } finally {
       btnSave.disabled = false;
     }
-  });
+  };
+
+  // Registrar event listeners usando funciones nombradas
+  btnCancel?.addEventListener('click', handleCancel);
+  btnClose?.addEventListener('click', handleClose);
+  btnAdd?.addEventListener('click', handleAdd);
+  btnEdit?.addEventListener('click', handleEdit);
+  btnSave?.addEventListener('click', handleSave);
 };
 
 if (typeof document !== 'undefined') {

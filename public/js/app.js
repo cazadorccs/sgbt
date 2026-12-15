@@ -345,6 +345,7 @@ function setupNavigation() {
       } else if (subtabId === 'subtab-manual-dispatch' && window.ManualDispatch) {
         if (typeof window.ManualDispatch.loadTodaySummary === 'function') window.ManualDispatch.loadTodaySummary();
         if (typeof window.ManualDispatch.loadDepartmentsList === 'function') window.ManualDispatch.loadDepartmentsList();
+        if (typeof window.ManualDispatch.loadJornadasSummary === 'function') window.ManualDispatch.loadJornadasSummary();
       }
     });
   });

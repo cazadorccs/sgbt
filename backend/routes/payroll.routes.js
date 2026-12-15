@@ -13,6 +13,11 @@ router.post('/payroll/audit-duplicates', requireRole('admin', 'director'), payro
 router.post('/admin/workers/audit-duplicates', requireRole('admin', 'director'), payrollController.auditDuplicatesEndpoint);
 router.post('/payroll/batch-import', requireRole('admin', 'director'), payrollController.handleBatchImport);
 router.post('/admin/workers/batch', requireRole('admin', 'director'), payrollController.handleBatchImport);
+
+// Automatización de archivo raíz (bd-dic.xlsx / bd.xlsx): auditoría anti-duplicidad e importación
+router.post('/payroll/root-file/audit', requireRole('admin', 'director'), payrollController.auditRootFileEndpoint);
+router.post('/payroll/root-file/import', requireRole('admin', 'director'), payrollController.importRootFileEndpoint);
+
 router.post('/payroll/employees/:id/terminate', requireRole('admin', 'director'), payrollController.terminateEmployee);
 
 module.exports = router;

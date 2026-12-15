@@ -6,6 +6,8 @@ const crypto = require('crypto');
 const { db } = require('../db');
 const { resetDeliveriesAndSeedToday } = require('../reset-and-seed-today');
 const { cache } = require('../services/cache.service');
+const { getCampaignPeriodMetrics } = require('../services/campaign_metrics.service');
+const rosterService = require('../services/roster.service');
 
 function getTodayVzla() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
@@ -539,6 +541,12 @@ const getTodayStatsAndRecent = async (req, res) => {
 
     const totalWorkers = db.prepare("SELECT COUNT(*) as c FROM workers WHERE status = 'active' AND document_id NOT IN ('V-99995001', 'V-18456123', 'V-11123987', 'V-00000000', '00000000', '')").get().c;
 
+    // Beneficiarios en Nómina según el padrón cargado de la jornada activa (directorio único + snapshot versionado)
+    const activeRoster = rosterService.getActiveRoster(db, campId);
+    const rosterLoaded = Boolean(activeRoster);
+    const activeRosterCount = rosterService.getActiveRosterCount(db, campId);
+    const beneficiariesInPayroll = rosterLoaded ? activeRosterCount : totalWorkers;
+
     // Fuente de verdad unificada para entregas REALES de la jornada de hoy (Hora Venezuela):
     // Excluye fixtures E2E, cuentas técnicas y entregas sintéticas (AUTO_INTEGRITY_SYNC)
     const rawDeliveries = db.prepare(`
@@ -580,18 +588,24 @@ const getTodayStatsAndRecent = async (req, res) => {
     let totalAssigned = 0;
     let activeCombosCount = db.prepare("SELECT COUNT(*) as c FROM combos WHERE is_active = 1 AND name NOT LIKE '__SYSTEM_%'").get()?.c || 1;
     if (activeCampToday) {
-      let campWorkersCond = "status = 'active' AND document_id NOT IN ('V-99995001', 'V-18456123', 'V-11123987', 'V-00000000', '00000000', '')";
-      if (activeCampToday.target_group === 'activo') campWorkersCond += " AND worker_type = 'activo'";
-      else if (activeCampToday.target_group === 'jubilado') campWorkersCond += " AND worker_type IN ('jubilado', 'pensionado')";
-      else if (activeCampToday.target_group === 'contratado') campWorkersCond += " AND worker_type = 'contratado'";
-
-      const eligibleCampWorkers = db.prepare(`SELECT COUNT(*) as c FROM workers WHERE ${campWorkersCond}`).get()?.c || totalWorkers;
       const campCombosCount = db.prepare("SELECT COUNT(*) as c FROM campaign_combos WHERE campaign_id = ?").get(activeCampToday.id)?.c || 0;
       if (campCombosCount > 0) activeCombosCount = campCombosCount;
+
+      // Beneficiarios: usar padrón cargado si existe; si no, contar trabajadores elegibles del directorio maestro
+      let eligibleCampWorkers;
+      if (rosterLoaded) {
+        eligibleCampWorkers = activeRosterCount;
+      } else {
+        let campWorkersCond = "status = 'active' AND document_id NOT IN ('V-99995001', 'V-18456123', 'V-11123987', 'V-00000000', '00000000', '')";
+        if (activeCampToday.target_group === 'activo') campWorkersCond += " AND worker_type = 'activo'";
+        else if (activeCampToday.target_group === 'jubilado') campWorkersCond += " AND worker_type IN ('jubilado', 'pensionado')";
+        else if (activeCampToday.target_group === 'contratado') campWorkersCond += " AND worker_type = 'contratado'";
+        eligibleCampWorkers = db.prepare(`SELECT COUNT(*) as c FROM workers WHERE ${campWorkersCond}`).get()?.c || totalWorkers;
+      }
       totalAssigned = eligibleCampWorkers * activeCombosCount;
     } else {
       // Combos Programados = Total de beneficiarios × cantidad de combos activos del catálogo
-      totalAssigned = totalWorkers * activeCombosCount;
+      totalAssigned = beneficiariesInPayroll * activeCombosCount;
     }
 
     // Combos Pendientes = Remanente real de combos (Combos Programados - Combos Entregados)
@@ -634,7 +648,10 @@ const getTodayStatsAndRecent = async (req, res) => {
       success: true,
       today,
       stats: {
-        total_workers: totalWorkers,
+        total_workers: beneficiariesInPayroll,
+        roster_loaded: rosterLoaded,
+        roster_version: activeRoster ? activeRoster.version : null,
+        roster_total: activeRoster ? activeRoster.total_beneficiaries : null,
         active_combos_count: activeCombosCount,
         combos_programmed: totalAssigned,
         combos_assigned_today: totalAssigned,
@@ -646,6 +663,187 @@ const getTodayStatsAndRecent = async (req, res) => {
     });
   } catch (err) {
     console.error('[STATS ERROR]', err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// 5B. Resumen de TODAS las jornadas institucionales (orden cronológico, activa primero)
+const getJornadasSummary = async (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
+    // Refrescar jornadas locales desde la nube antes de listar (para reflejar la jornada activa más reciente)
+    try {
+      const { syncCampaignsFromCloud } = require('../controllers/campaigns.controller');
+      await syncCampaignsFromCloud();
+    } catch (e) {
+      console.warn('[JORNADAS SUMMARY] No se pudo sincronizar jornadas desde la nube:', e.message);
+    }
+
+    const campaigns = db.prepare(`
+      SELECT c.*, dp.name as point_name, dp.location_code as point_code
+      FROM delivery_campaigns c
+      LEFT JOIN distribution_points dp ON c.distribution_point_id = dp.id
+      ORDER BY
+        CASE c.status
+          WHEN 'en_curso' THEN 0
+          WHEN 'programada' THEN 1
+          WHEN 'suspendida' THEN 2
+          ELSE 3
+        END,
+        c.start_date DESC,
+        c.created_at DESC
+    `).all();
+
+    const EXCLUDED_DOCS = "('V-99995001', 'V-18456123', 'V-11123987', 'V-00000000', '00000000', '')";
+
+    const result = campaigns.map((camp) => {
+      // Combos vinculados a esta jornada (multi-combo)
+      let campCombos = [];
+      try {
+        campCombos = db.prepare(`
+          SELECT cb.id, cb.name, cb.category, cb.icon, cb.weight_kg, cb.mesa_name,
+                 cc.distribution_point_id, dp2.name as point_name
+          FROM campaign_combos cc
+          JOIN combos cb ON cc.combo_id = cb.id
+          LEFT JOIN distribution_points dp2 ON cc.distribution_point_id = dp2.id
+          WHERE cc.campaign_id = ?
+          ORDER BY cb.created_at ASC, cb.id ASC
+        `).all(camp.id);
+      } catch (e) {}
+
+      if (campCombos.length === 0 && camp.combo_id) {
+        const direct = db.prepare('SELECT id, name, category, icon, weight_kg, mesa_name FROM combos WHERE id = ?').get(camp.combo_id);
+        if (direct) campCombos = [{ ...direct, distribution_point_id: camp.distribution_point_id, point_name: camp.point_name }];
+      }
+
+      // Beneficiarios en nómina: padrón cargado de la jornada si existe; si no, trabajadores elegibles del directorio maestro
+      const roster = rosterService.getActiveRoster(db, camp.id);
+      const rosterCount = rosterService.getActiveRosterCount(db, camp.id);
+      const rosterLoaded = Boolean(roster);
+
+      let workerCondition = "status = 'active' AND document_id NOT IN " + EXCLUDED_DOCS;
+      if (camp.target_group === 'activo') workerCondition += " AND worker_type = 'activo'";
+      else if (camp.target_group === 'jubilado') workerCondition += " AND worker_type IN ('jubilado', 'pensionado')";
+      else if (camp.target_group === 'contratado') workerCondition += " AND worker_type = 'contratado'";
+
+      const eligibleWorkers = db.prepare(`SELECT COUNT(*) as count FROM workers WHERE ${workerCondition}`).get().count;
+      const totalEligible = rosterLoaded ? rosterCount : eligibleWorkers;
+
+      const comboIds = campCombos.map((c) => c.id);
+      const { entitlements, deliveryStats } = getCampaignPeriodMetrics(db, camp, comboIds);
+
+      const combosCount = campCombos.length || 0;
+      const totalCombosProgramados = combosCount > 0 ? (totalEligible * combosCount) : 0;
+      const totalCombosDelivered = deliveryStats ? (deliveryStats.total_deliveries || 0) : 0;
+      const totalCombosRemaining = Math.max(0, totalCombosProgramados - totalCombosDelivered);
+
+      return {
+        id: camp.id,
+        name: camp.name,
+        description: camp.description,
+        status: camp.status,
+        target_group: camp.target_group,
+        start_date: camp.start_date,
+        end_date: camp.end_date,
+        created_at: camp.created_at,
+        point_name: camp.point_name,
+        combos: campCombos,
+        combos_count: combosCount,
+        total_eligible: totalEligible,
+        roster_loaded: rosterLoaded,
+        roster_version: roster ? roster.version : null,
+        roster_total: roster ? roster.total_beneficiaries : null,
+        roster_source: roster ? roster.source : null,
+        total_combos_programados: totalCombosProgramados,
+        total_combos_delivered: totalCombosDelivered,
+        total_combos_remaining: totalCombosRemaining,
+        workers_claimed: Math.max(
+          entitlements ? (entitlements.claimed_count || 0) : 0,
+          deliveryStats ? (deliveryStats.delivered_workers || 0) : 0
+        )
+      };
+    });
+
+    res.json({ success: true, jornadas: result });
+  } catch (err) {
+    console.error('[JORNADAS SUMMARY ERROR]', err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// 5C. Consultar el padrón (versión activa) de una jornada
+const getCampaignRoster = (req, res) => {
+  const { id } = req.params;
+  try {
+    const campaign = db.prepare('SELECT id, name, target_group, start_date, end_date FROM delivery_campaigns WHERE id = ?').get(id);
+    if (!campaign) return res.status(404).json({ error: 'Jornada no encontrada.' });
+
+    const roster = rosterService.getActiveRoster(db, id);
+    const members = roster ? rosterService.getActiveRosterMembers(db, id) : [];
+
+    res.json({
+      success: true,
+      campaign,
+      roster: roster || null,
+      roster_loaded: Boolean(roster),
+      total_beneficiaries: roster
+        ? roster.total_beneficiaries
+        : rosterService.getEligibleWorkersForCampaign(db, campaign).length,
+      members_count: members.length,
+      members
+    });
+  } catch (err) {
+    console.error('[ROSTER GET ERROR]', err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// 5D. Crear nueva versión de padrón a partir del directorio maestro (carga previa de la jornada)
+const snapshotCampaignRoster = (req, res) => {
+  const { id } = req.params;
+  const { worker_ids, loaded_by, source_file, notes } = req.body || {};
+  try {
+    const campaign = db.prepare('SELECT * FROM delivery_campaigns WHERE id = ?').get(id);
+    if (!campaign) return res.status(404).json({ error: 'Jornada no encontrada.' });
+
+    let workers;
+    if (Array.isArray(worker_ids) && worker_ids.length > 0) {
+      const placeholders = worker_ids.map(() => '?').join(',');
+      workers = db.prepare(`
+        SELECT w.id, w.document_id, w.full_name, w.department_id, d.name as department_name, w.worker_type, w.shift
+        FROM workers w
+        LEFT JOIN departments d ON w.department_id = d.id
+        WHERE w.id IN (${placeholders})
+      `).all(...worker_ids);
+    } else {
+      workers = rosterService.getEligibleWorkersForCampaign(db, campaign);
+    }
+
+    if (!workers || workers.length === 0) {
+      return res.status(400).json({ error: 'No hay beneficiarios elegibles para crear el padrón de esta jornada.' });
+    }
+
+    const hasDeliveries = rosterService.hasDeliveriesForCampaign(db, campaign);
+    const loadedBy = loaded_by || (req.user ? (req.user.document_id || req.user.id || req.user.name) : null);
+    const roster = rosterService.createRosterVersion(db, campaign, {
+      workers,
+      source: 'census_load',
+      sourceFile: source_file || null,
+      loadedBy,
+      notes: notes || null
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Padrón de la jornada cargado con ${roster.total_beneficiaries} beneficiarios (versión ${roster.version}).`,
+      roster,
+      has_deliveries: hasDeliveries
+    });
+  } catch (err) {
+    console.error('[ROSTER SNAPSHOT ERROR]', err);
     res.status(500).json({ error: err.message });
   }
 };
@@ -804,6 +1002,9 @@ module.exports = {
   deliverManualCombos,
   incorporateAndDeliver,
   getTodayStatsAndRecent,
+  getJornadasSummary,
+  getCampaignRoster,
+  snapshotCampaignRoster,
   resetDeliveriesAction,
   ensureTodayEntitlementsForWorker
 };

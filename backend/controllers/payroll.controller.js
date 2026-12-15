@@ -2,8 +2,11 @@
 // Controlador para ingesta masiva de nómina, webhooks institucionales y bajas inmediatas (kill-switch)
 
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const xlsx = require('xlsx');
 const { db, syncWorkersMetaToCloud } = require('../db');
+const rosterService = require('../services/roster.service');
 const {
   getPayrollWebhookSecret,
   isDemoSignatureAllowed,
@@ -510,6 +513,190 @@ const auditDuplicatesEndpoint = (req, res) => {
   });
 };
 
+// ============================================================================
+// AUTOMATIZACIÓN DE ARCHIVO RAÍZ: lectura de Excel institucional (bd-dic.xlsx / bd.xlsx)
+// ============================================================================
+
+// Lista los archivos Excel institucionales presentes en el directorio raíz del proyecto
+function findRootPayrollFiles() {
+  const root = path.resolve(process.cwd());
+  const preferred = ['bd-dic.xlsx', 'bd.xlsx'];
+  const found = [];
+  for (const name of preferred) {
+    const p = path.join(root, name);
+    if (fs.existsSync(p)) {
+      found.push({ name, path: p, size: fs.statSync(p).size });
+    }
+  }
+  // Fallback: cualquier .xlsx en la raíz
+  try {
+    for (const f of fs.readdirSync(root)) {
+      if (/\.xlsx$/i.test(f) && !found.some(x => x.name === f)) {
+        found.push({ name: f, path: path.join(root, f), size: fs.statSync(path.join(root, f)).size });
+      }
+    }
+  } catch (e) {}
+  return found;
+}
+
+// Lee un archivo Excel raíz (por nombre o el primero disponible)
+function readRootPayrollFile(filename) {
+  const files = findRootPayrollFiles();
+  if (files.length === 0) {
+    return { error: 'No se encontró ningún archivo Excel institucional (.xlsx) en el directorio raíz del proyecto.' };
+  }
+  const target = filename
+    ? files.find(f => f.name === filename || f.name.toLowerCase() === String(filename).toLowerCase())
+    : files[0];
+  if (!target) {
+    return { error: `El archivo "${filename}" no se encontró en el directorio raíz. Archivos disponibles: ${files.map(f => f.name).join(', ')}.` };
+  }
+  return { file: target, buffer: fs.readFileSync(target.path) };
+}
+
+// Audita el archivo Excel raíz (detecta duplicados y conflictos) SIN modificar la base de datos
+const auditRootFileEndpoint = (req, res) => {
+  try {
+    const { filename } = req.body || {};
+    const read = readRootPayrollFile(filename);
+    if (read.error) return res.status(404).json({ error: read.error });
+
+    const workers = parseExcelToWorkers(read.buffer);
+    const audit = auditDuplicateWorkers(workers);
+    const hash = crypto.createHash('sha256').update(read.buffer).digest('hex');
+
+    res.json({
+      success: true,
+      file: { name: read.file.name, size: read.file.size, sha256: hash },
+      total_rows: workers.length,
+      valid_documents: workers.filter(w => w.document_id).length,
+      unique_documents: audit.unique_rows,
+      has_duplicates: audit.has_duplicates,
+      duplicate_count: audit.duplicate_count,
+      duplicates_filtered: audit.duplicates_filtered,
+      duplicate_warnings: audit.duplicate_warnings,
+      workers: workers.map((w, idx) => ({ ...w, index: idx, document_id: normalizeDocumentId(w.document_id) }))
+    });
+  } catch (err) {
+    console.error('[AUDIT ROOT FILE ERROR]', err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// Importa el archivo Excel raíz aplicando el Filtro Anti-Duplicidad, persiste en el directorio
+// maestro y, si se indica una jornada, asigna el padrón aprobado y reconcilia las asignaciones pendientes.
+const importRootFileEndpoint = (req, res) => {
+  try {
+    const { filename, duplicate_resolutions, campaign_id } = req.body || {};
+    const read = readRootPayrollFile(filename);
+    if (read.error) return res.status(404).json({ error: read.error });
+
+    const workers = parseExcelToWorkers(read.buffer);
+    const audit = auditDuplicateWorkers(workers, duplicate_resolutions || {});
+
+    // Bloquear importación si hay duplicados sin resolución explícita
+    if (audit.has_duplicates && (!duplicate_resolutions || Object.keys(duplicate_resolutions).length === 0)) {
+      return res.status(409).json({
+        success: false,
+        error: `Filtro de Auditoría: se detectaron ${audit.duplicate_count} cédula(s) duplicada(s) en el archivo. Resuelva los conflictos antes de importar.`,
+        has_duplicates: true,
+        duplicate_count: audit.duplicate_count,
+        duplicate_warnings: audit.duplicate_warnings
+      });
+    }
+
+    const deduped = audit.deduplicated_workers;
+    const targetCampaignId = campaign_id || null;
+
+    // Persistir usando el pipeline existente (upsert en workers + sync a nube)
+    req.body = {
+      ...(req.body || {}),
+      workers: deduped,
+      source: 'root_excel_file',
+      strict_duplicate_audit: false,
+      duplicate_resolutions: duplicate_resolutions || {}
+    };
+
+    // Hook: al finalizar la persistencia, asignar el padrón aprobado a la jornada indicada
+    if (targetCampaignId) {
+      const originalJson = res.json.bind(res);
+      res.json = function (body) {
+        if (body && body.success) {
+          try {
+            const campaign = db.prepare('SELECT * FROM delivery_campaigns WHERE id = ?').get(targetCampaignId);
+            if (campaign) {
+              const docs = deduped.map(w => normalizeDocumentId(w.document_id)).filter(Boolean);
+              const members = [];
+              for (const doc of docs) {
+                const w = db.prepare('SELECT id, document_id, full_name, department_id, worker_type, shift FROM workers WHERE document_id = ?').get(doc);
+                if (!w) continue;
+                const dept = w.department_id ? db.prepare('SELECT name FROM departments WHERE id = ?').get(w.department_id) : null;
+                members.push({
+                  id: w.id,
+                  document_id: w.document_id,
+                  full_name: w.full_name,
+                  department_id: w.department_id,
+                  department_name: dept ? dept.name : null,
+                  worker_type: w.worker_type || 'activo',
+                  shift: w.shift || 'jornada_continua'
+                });
+              }
+              rosterService.createRosterVersion(db, campaign, {
+                workers: members,
+                source: 'root_excel_file',
+                sourceFile: read.file.name
+              });
+              reconcileCampaignEntitlements(targetCampaignId);
+              body.roster = { campaign_id: campaign.id, total_beneficiaries: members.length };
+            }
+          } catch (e) {
+            console.warn('[IMPORT ROOT FILE ROSTER WARN]', e.message);
+          }
+        }
+        return originalJson(body);
+      };
+    }
+
+    return handleBatchImport(req, res);
+  } catch (err) {
+    console.error('[IMPORT ROOT FILE ERROR]', err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// Reconciliar las asignaciones pendientes de una jornada usando su padrón activo y sus combos asignados
+function reconcileCampaignEntitlements(campaignId) {
+  const campaign = db.prepare('SELECT * FROM delivery_campaigns WHERE id = ?').get(campaignId);
+  if (!campaign) return;
+
+  let comboIds = db.prepare('SELECT combo_id FROM campaign_combos WHERE campaign_id = ?').all(campaignId).map(r => r.combo_id);
+  if (comboIds.length === 0 && campaign.combo_id) comboIds = [campaign.combo_id];
+  if (comboIds.length === 0) return;
+
+  const roster = rosterService.getActiveRoster(db, campaignId);
+  const members = roster ? rosterService.getActiveRosterMembers(db, campaignId) : [];
+  if (members.length === 0) return;
+
+  const validDate = campaign.start_date || new Date().toISOString().slice(0, 10);
+
+  // Eliminar asignaciones PENDIENTES previas de la jornada (se respetan las entregadas/claimed)
+  db.prepare("DELETE FROM daily_entitlements WHERE campaign_id = ? AND status = 'pending'").run(campaignId);
+
+  const ins = db.prepare(`
+    INSERT OR IGNORE INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status, campaign_id, distribution_point_id)
+    VALUES (?, ?, ?, ?, 'jornada_continua', 'pending', ?, ?)
+  `);
+
+  const tx = db.transaction(() => {
+    for (const m of members) {
+      for (const cid of comboIds) {
+        ins.run(crypto.randomUUID(), m.worker_id, cid, validDate, campaignId, campaign.distribution_point_id || null);
+      }
+    }
+  });
+  tx();
+}
+
 const handleBatchImport = (req, res) => {
   const parsed = parsePayrollInputPayload(req.body);
   if (parsed.error) {
@@ -854,6 +1041,9 @@ module.exports = {
   handleBatchImport,
   auditDuplicatesEndpoint,
   auditDuplicateWorkers,
+  auditRootFileEndpoint,
+  importRootFileEndpoint,
+  findRootPayrollFiles,
   terminateEmployee,
   parseCsvToWorkers,
   parseExcelToWorkers,

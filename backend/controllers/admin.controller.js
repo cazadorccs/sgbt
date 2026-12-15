@@ -691,40 +691,12 @@ const assignNfc = async (req, res) => {
 
 const getCombos = async (req, res) => {
   try {
+    // NOTA DE CONSISTENCIA: NO se rehidrata desde Supabase en cada lectura.
+    // La hidratación ocurre al arrancar (syncFromSupabase) y las mutaciones locales
+    // actualizan la nube y verifican la fila antes de responder. Rehidratar aquí
+    // sobrescribiría cambios locales recientes con un estado de nube potencialmente
+    // desactualizado (causa del bug de estado que no cambiaba en la ficha).
     const combos = await cache.wrap('combos:catalog', 120, async () => {
-      try {
-        const { supabase, isSupabaseConfigured } = require('../supabase');
-        if (isSupabaseConfigured() && supabase) {
-          const { data: rawRemoteCombos, error } = await supabase.from('combos').select('*').order('created_at', { ascending: false });
-          if (!error && Array.isArray(rawRemoteCombos) && rawRemoteCombos.length > 0) {
-            const remoteCombos = rawRemoteCombos.filter(r =>
-              r.id !== 'c0000000-ca11-4000-8000-000000000001' &&
-              r.id !== 'c0000000-ca11-4000-8000-000000000002' &&
-              !String(r.name || '').startsWith('__SYSTEM_')
-            );
-            // Hydrate only; a partial catalog response must not erase local combo or delivery history.
-            for (const c of remoteCombos) {
-              try {
-                db.prepare(`
-                  INSERT INTO combos (id, name, description, category, calories, dietary_info, is_active, items_detail, icon, mesa_number, mesa_name, conservation, target_qty, weight_kg, created_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                  ON CONFLICT(id) DO UPDATE SET
-                    name = excluded.name,
-                    description = excluded.description,
-                    category = excluded.category,
-                    calories = excluded.calories,
-                    dietary_info = excluded.dietary_info,
-                    is_active = excluded.is_active
-                `).run(
-                  c.id, c.name, c.description, c.category || 'combo_especial', c.calories || 0, c.dietary_info || 'Estándar', c.is_active ? 1 : 0,
-                  c.description || '', '🍱', 1, 'Mesa 1', 'Ambiente', '1', 14.0, c.created_at || new Date().toISOString()
-                );
-              } catch (e) {}
-            }
-          }
-        }
-      } catch (err) {}
-
       return db.prepare(`
         SELECT c.*,
                best_camp.id as campaign_id,
@@ -865,21 +837,71 @@ const createCombo = async (req, res) => {
 
 const deleteCombo = async (req, res) => {
   const { id } = req.params;
+  const forceHardDelete = req.query.force === 'true' || req.body.force === true;
   try {
-    const combo = db.prepare('SELECT id FROM combos WHERE id = ?').get(id);
+    const combo = db.prepare('SELECT id, name FROM combos WHERE id = ?').get(id);
     if (!combo) return res.status(404).json({ error: 'Combo no encontrado.' });
 
-    // Los combos con historial son inmutables: retirar del catálogo es un soft-delete.
-    db.prepare('UPDATE combos SET is_active = 0 WHERE id = ?').run(id);
+    // Verificar si el combo tiene historial de ENTREGAS REALES (entregadas/claimed).
+    // Las asignaciones pendientes y los vínculos a jornadas NO son historial irreversible:
+    // se eliminan junto con el combo cuando se retira del catálogo.
+    const hasDeliveredHistory = Boolean(
+      db.prepare("SELECT 1 FROM daily_entitlements WHERE combo_id = ? AND status = 'claimed' LIMIT 1").get(id) ||
+      db.prepare(`
+        SELECT 1 FROM deliveries d
+        JOIN daily_entitlements e ON d.entitlement_id = e.id
+        WHERE e.combo_id = ? LIMIT 1
+      `).get(id)
+    );
 
+    let message, action;
+
+    if (hasDeliveredHistory && !forceHardDelete) {
+      // SOFT DELETE: Combo con entregas realizadas - solo desactivar para conservar trazabilidad
+      db.prepare('UPDATE combos SET is_active = 0 WHERE id = ?').run(id);
+      action = 'deactivated';
+      message = 'Combo desactivado del catálogo; el historial de entregas se conservó.';
+    } else if (hasDeliveredHistory && forceHardDelete) {
+      // HARD DELETE FORZADO: eliminar entregas, asignaciones y vínculos asociados
+      db.prepare('DELETE FROM deliveries WHERE entitlement_id IN (SELECT id FROM daily_entitlements WHERE combo_id = ?)').run(id);
+      db.prepare('DELETE FROM daily_entitlements WHERE combo_id = ?').run(id);
+      db.prepare('DELETE FROM campaign_combos WHERE combo_id = ?').run(id);
+      db.prepare('DELETE FROM combos WHERE id = ?').run(id);
+      action = 'deleted';
+      message = 'Combo eliminado definitivamente junto con su historial de entregas y vínculos a jornadas.';
+    } else {
+      // HARD DELETE: sin historial de entregas. Se limpian asignaciones pendientes y vínculos.
+      db.prepare("DELETE FROM daily_entitlements WHERE combo_id = ? AND status = 'pending'").run(id);
+      db.prepare('DELETE FROM campaign_combos WHERE combo_id = ?').run(id);
+      db.prepare('DELETE FROM combos WHERE id = ?').run(id);
+      action = 'deleted';
+      message = 'Combo eliminado definitivamente del catálogo.';
+    }
+
+    let cloudSyncError = null;
     try {
       const { supabase, isSupabaseConfigured } = require('../supabase');
       if (isSupabaseConfigured() && supabase) {
-        const { error } = await supabase.from('combos').update({ is_active: false }).eq('id', id);
-        if (error) console.warn('[SUPABASE DEACTIVATE COMBO WARN]', error.message);
+        if (action === 'deactivated') {
+          const { error } = await supabase.from('combos').update({ is_active: false }).eq('id', id);
+          if (error) throw new Error(error.message);
+          // Verificación de la fila remota para evitar que una rehidratación posterior revierta el cambio
+          const { data: remoteCheck, error: checkErr } = await supabase.from('combos').select('is_active').eq('id', id).maybeSingle();
+          if (checkErr) throw new Error(checkErr.message);
+          if (!remoteCheck || remoteCheck.is_active !== false) throw new Error('La fila en la nube no refleja el estado desactivado.');
+          console.log('[SUPABASE DEACTIVATE COMBO SUCCESS]', id);
+        } else {
+          // Hard delete en Supabase también: limpiar asignaciones y vínculos antes del combo
+          await supabase.from('daily_entitlements').delete().eq('combo_id', id);
+          await supabase.from('campaign_combos').delete().eq('combo_id', id);
+          const { error } = await supabase.from('combos').delete().eq('id', id);
+          if (error) throw new Error(error.message);
+          console.log('[SUPABASE DELETE COMBO SUCCESS]', id);
+        }
       }
     } catch (error) {
-      console.warn('[SUPABASE DEACTIVATE COMBO WARN]', error.message);
+      cloudSyncError = error.message;
+      console.warn('[SUPABASE DELETE/DEACTIVATE COMBO WARN]', error.message);
     }
 
     await cache.delPattern('combos:*');
@@ -888,8 +910,14 @@ const deleteCombo = async (req, res) => {
 
     res.json({
       success: true,
+      action,
+      hasHistory: hasDeliveredHistory,
+      cloud_synced: !cloudSyncError,
+      cloud_sync_error: cloudSyncError,
       combos_assigned_today: getActiveAssignedCountToday(),
-      message: 'Combo desactivado del catálogo; el historial y las entregas se conservaron.'
+      message: cloudSyncError
+        ? `${message} (Aviso: la sincronización con la nube falló: ${cloudSyncError})`
+        : message
     });
   } catch (err) {
     console.error('[DELETE COMBO ERROR]', err);
@@ -1059,28 +1087,48 @@ const toggleComboStatus = async (req, res) => {
     // Conciliación inmediata de asignaciones programadas
     reconcileComboEntitlements(id, newStatus === 1);
 
+    let cloudSyncError = null;
     try {
       const { supabase, isSupabaseConfigured } = require('../supabase');
       if (isSupabaseConfigured() && supabase) {
         const { error: sbErr } = await supabase.from('combos').update({ is_active: newStatus === 1 }).eq('id', id);
-        if (sbErr) console.warn('[SUPABASE TOGGLE COMBO WARN]', sbErr.message);
-        else console.log('[SUPABASE TOGGLE COMBO SUCCESS]', id, newStatus === 1);
+        if (sbErr) throw new Error(sbErr.message);
+
+        // Verificación de la fila remota para evitar que una rehidratación posterior revierta el cambio
+        const { data: remoteCheck, error: checkErr } = await supabase.from('combos').select('is_active').eq('id', id).maybeSingle();
+        if (checkErr) throw new Error(checkErr.message);
+        if (!remoteCheck || remoteCheck.is_active !== (newStatus === 1)) {
+          throw new Error('La fila en la nube no refleja el estado recién aplicado.');
+        }
+        console.log('[SUPABASE TOGGLE COMBO SUCCESS]', id, newStatus === 1);
 
         if (newStatus === 0) {
           await supabase.from('daily_entitlements').delete().eq('combo_id', id).eq('status', 'pending');
         }
       }
     } catch (e) {
+      cloudSyncError = e.message;
       console.warn('[SUPABASE TOGGLE COMBO EXCEPTION]', e.message);
     }
 
     const updatedTotal = getActiveAssignedCountToday();
+    const baseMsg = `El combo "${existing.name}" ha sido ${newStatus === 1 ? 'ACTIVADO' : 'DESACTIVADO'} exitosamente. Combos programados actualizados a ${updatedTotal}.`;
+
+    // Invalidar cachés para que el catálogo se vuelva a leer desde la base de datos
+    // y la ficha refleje el nuevo estado de inmediato (sin los 120s de TTL).
+    await cache.delPattern('combos:*');
+    await cache.delPattern('campaigns:*');
+    await cache.delPattern('kpis:*');
 
     res.json({
       success: true,
       is_active: newStatus,
+      cloud_synced: !cloudSyncError,
+      cloud_sync_error: cloudSyncError,
       combos_assigned_today: updatedTotal,
-      message: `El combo "${existing.name}" ha sido ${newStatus === 1 ? 'ACTIVADO' : 'DESACTIVADO'} exitosamente. Combos programados actualizados a ${updatedTotal}.`
+      message: cloudSyncError
+        ? `${baseMsg} (Aviso: la sincronización con la nube falló: ${cloudSyncError})`
+        : baseMsg
     });
   } catch (err) {
     console.error('[COMBO TOGGLE STATUS ERROR]', err);

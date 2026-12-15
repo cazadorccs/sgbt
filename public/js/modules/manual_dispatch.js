@@ -9,6 +9,7 @@ window.ManualDispatch = (function() {
   let cachedGroupedDeliveries = [];
   let summaryInFlight = null;
   let departmentsInFlight = null;
+  let cachedJornadasList = [];
 
   // Inicialización del módulo
   async function init() {
@@ -16,7 +17,8 @@ window.ManualDispatch = (function() {
     if (window.API && window.API.hasToken()) {
       await Promise.all([
         loadDepartmentsList(),
-        loadTodaySummary()
+        loadTodaySummary(),
+        loadJornadasSummary()
       ]);
     }
   }
@@ -101,7 +103,43 @@ window.ManualDispatch = (function() {
     // Botón de refrescar resumen
     const btnRefresh = document.getElementById('btnRefreshManualSummary');
     if (btnRefresh) {
-      btnRefresh.addEventListener('click', loadTodaySummary);
+      btnRefresh.addEventListener('click', () => {
+        loadTodaySummary();
+        loadJornadasSummary();
+      });
+    }
+
+    // Botón de refrescar listado de jornadas
+    const btnRefreshJornadas = document.getElementById('btnRefreshJornadasList');
+    if (btnRefreshJornadas) {
+      btnRefreshJornadas.addEventListener('click', async () => {
+        if (btnRefreshJornadas.disabled) return;
+        btnRefreshJornadas.disabled = true;
+        try {
+          await loadJornadasSummary();
+        } finally {
+          btnRefreshJornadas.disabled = false;
+        }
+      });
+    }
+
+    // Botón para auditar el archivo Excel raíz (bd-dic.xlsx / bd.xlsx)
+    const btnAuditRootFile = document.getElementById('btnAuditRootPayrollFile');
+    if (btnAuditRootFile) {
+      btnAuditRootFile.addEventListener('click', openRootFileAuditModal);
+    }
+
+    // Delegación de eventos para los botones de cargar padrón dentro del listado de jornadas
+    const jornadasList = document.getElementById('jornadasSummaryList');
+    if (jornadasList) {
+      jornadasList.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.btn-load-roster-excel');
+        if (!btn) return;
+        const id = btn.getAttribute('data-id');
+        if (!id) return;
+        // Abre la auditoría del archivo Excel raíz con la jornada preseleccionada
+        openRootFileAuditModal(id);
+      });
     }
 
     // Botones para abrir modal de Registro de Despachos en Vivo
@@ -232,6 +270,324 @@ window.ManualDispatch = (function() {
     })();
 
     return summaryInFlight;
+  }
+
+  // Escapado seguro de contenido dinámico
+  const escapeJornada = value => window.escapeHTML
+    ? window.escapeHTML(value)
+    : String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  // Determina si el usuario actual puede cargar/versionar padrones
+  const canManageRosters = () => {
+    let user = (window.STATE && window.STATE.currentUser) || null;
+    if (!user) {
+      try { user = JSON.parse(sessionStorage.getItem('sgbt_user') || 'null'); } catch (e) { user = null; }
+    }
+    const role = user && (user.role || user.rol);
+    return ['admin', 'director', 'supervisor'].includes(role);
+  };
+
+  // Cargar resumen de TODAS las jornadas institucionales
+  async function loadJornadasSummary() {
+    if (window.API && !window.API.hasToken()) return;
+    const container = document.getElementById('jornadasSummaryList');
+    try {
+      const data = await API.get('/api/v1/manual-dispatch/jornadas-summary?_t=' + Date.now(), { timeout: 20000, silent: true });
+      cachedJornadasList = (data && data.jornadas) || [];
+      renderJornadasSummary(cachedJornadasList);
+    } catch (err) {
+      if (err && err.isTimeout) return; // se reintenta en el siguiente ciclo/refresco
+      console.warn('Error cargando jornadas:', (err && err.message) || err);
+      if (container) {
+        const msg = (err && err.message) ? escapeJornada(err.message) : 'Error de conexión';
+        container.innerHTML = '<div style="text-align: center; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 1.25rem; font-size: 0.85rem;">' +
+          '⚠️ No se pudo cargar el listado de jornadas.<br>' +
+          '<span style="font-size: 0.78rem; color: #92400e;">' + msg + '</span>' +
+          '<div style="margin-top: 0.6rem;"><button class="btn btn-outline" onclick="window.ManualDispatch.loadJornadasSummary()" style="font-size: 0.78rem; font-weight: 700;">🔄 Reintentar</button></div>' +
+          '</div>';
+      }
+    }
+  }
+
+  // Cargar/versionar el padrón de una jornada desde el directorio maestro
+  async function snapshotRoster(campaignId, btn) {
+    if (btn && btn.dataset.busy === '1') return;
+    if (btn) { btn.dataset.busy = '1'; btn.disabled = true; }
+    try {
+      const data = await API.post('/api/v1/manual-dispatch/rosters/' + campaignId + '/snapshot', {});
+      if (window.Toast && typeof window.Toast.success === 'function') {
+        window.Toast.success(data.message);
+      } else if (typeof window.showToast === 'function') {
+        window.showToast(data.message, 'success');
+      }
+      await loadJornadasSummary();
+      await loadTodaySummary();
+    } catch (err) {
+      const msg = (err && err.message) || 'Error cargando padrón';
+      if (window.Toast && typeof window.Toast.error === 'function') {
+        window.Toast.error(msg);
+      } else if (typeof window.showToast === 'function') {
+        window.showToast(msg, 'error');
+      }
+    } finally {
+      if (btn) { btn.disabled = false; delete btn.dataset.busy; }
+    }
+  }
+
+  // ---- Auditoría e importación del archivo Excel raíz (bd-dic.xlsx / bd.xlsx) ----
+
+  let rootFileAuditData = null;
+  let rootFileResolutions = {};
+  let rootFilePreselectedCampaign = null;
+
+  function ensureRootFileModal() {
+    let modal = document.getElementById('rootPayrollAuditModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'rootPayrollAuditModal';
+    modal.className = 'modal-backdrop';
+    modal.style.cssText = 'position: fixed; inset: 0; background: rgba(15,23,42,0.6); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 1rem;';
+    modal.innerHTML = `
+      <div style="background: #ffffff; border-radius: 14px; max-width: 720px; width: 100%; max-height: 86vh; overflow: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.25);">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.25rem; border-bottom: 1px solid #e2e8f0;">
+          <h4 style="margin: 0; font-size: 1.05rem; font-weight: 800; color: #0f172a;">📂 Auditoría del Padrón desde Excel</h4>
+          <button id="rootPayrollAuditClose" class="modal-close-btn" style="border: none; background: transparent; font-size: 1.3rem; cursor: pointer; color: #64748b;">✕</button>
+        </div>
+        <div id="rootPayrollAuditBody" style="padding: 1rem 1.25rem;"></div>
+        <div id="rootPayrollAuditFooter" style="display: flex; justify-content: flex-end; gap: 0.5rem; padding: 1rem 1.25rem; border-top: 1px solid #e2e8f0;"></div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#rootPayrollAuditClose').addEventListener('click', () => { modal.style.display = 'none'; });
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
+    return modal;
+  }
+
+  async function openRootFileAuditModal(preselectedCampaignId) {
+    const modal = ensureRootFileModal();
+    const body = modal.querySelector('#rootPayrollAuditBody');
+    const footer = modal.querySelector('#rootPayrollAuditFooter');
+    modal.style.display = 'flex';
+    body.innerHTML = '<div style="text-align:center; color:#64748b; padding: 1.5rem;">⏳ Leyendo archivo raíz y auditando duplicados…</div>';
+    footer.innerHTML = '';
+    rootFileResolutions = {};
+    rootFilePreselectedCampaign = preselectedCampaignId || null;
+
+    try {
+      const data = await API.post('/api/v1/payroll/root-file/audit', {});
+      rootFileAuditData = data;
+      renderRootFileAudit(data);
+    } catch (err) {
+      body.innerHTML = '<div style="color:#b91c1c; text-align:center; padding:1.5rem;">❌ ' + escapeJornada((err && err.message) || 'Error auditando archivo raíz') + '</div>';
+    }
+  }
+
+  function renderRootFileAudit(data) {
+    const modal = ensureRootFileModal();
+    const body = modal.querySelector('#rootPayrollAuditBody');
+    const footer = modal.querySelector('#rootPayrollAuditFooter');
+
+    const file = data.file || {};
+    const dupes = data.duplicate_warnings || [];
+    const hasDupes = data.has_duplicates && dupes.length > 0;
+
+    let dupesHtml = '';
+    if (hasDupes) {
+      dupesHtml = `
+        <div style="margin-top: 0.9rem;">
+          <div style="font-weight: 800; color: #b45309; font-size: 0.82rem; margin-bottom: 0.5rem;">⚠️ Cédulas duplicadas detectadas — seleccione cuál registro preservar:</div>
+          ${dupes.map((dw, di) => `
+            <div style="border: 1px solid #fcd34d; background: #fffbeb; border-radius: 8px; padding: 0.6rem 0.75rem; margin-bottom: 0.5rem;">
+              <div style="font-weight: 800; color: #92400e; font-size: 0.78rem;">Cédula ${escapeJornada(dw.document_id)} (${dw.occurrences_count} ocurrencias)</div>
+              ${(dw.records || []).map((rec, ri) => {
+                const radioName = 'rootdup_' + di;
+                const checked = rec.is_preserved ? 'checked' : '';
+                return `
+                <label style="display: flex; align-items: flex-start; gap: 0.4rem; margin-top: 0.35rem; cursor: pointer; font-size: 0.76rem; color: #334155;">
+                  <input type="radio" name="${radioName}" data-doc="${escapeJornada(dw.document_id)}" data-index="${rec.index}" ${checked} style="margin-top: 0.15rem;" />
+                  <span>
+                    <strong>Fila ${rec.row_number}:</strong> ${escapeJornada(rec.full_name)} — <em>Ente:</em> ${escapeJornada(rec.ente)} — <em>Depto:</em> ${escapeJornada(rec.department_name || '(Vacía)')}${rec.job_title ? ' — <em>Cargo:</em> ' + escapeJornada(rec.job_title) : ''}
+                  </span>
+                </label>`;
+              }).join('')}
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    const campaignOptions = (cachedJornadasList || []).map((j) => {
+      const suffix = j.status === 'en_curso' ? ' (ACTIVA)' : (j.status === 'programada' ? ' (Programada)' : '');
+      const selected = (rootFilePreselectedCampaign && j.id === rootFilePreselectedCampaign) ? ' selected' : '';
+      return '<option value="' + escapeJornada(j.id) + '"' + selected + '>' + escapeJornada(j.name) + suffix + '</option>';
+    }).join('');
+    const campaignSelectHtml = (cachedJornadasList && cachedJornadasList.length > 0)
+      ? '<div style="margin-top:0.9rem;">' +
+          '<label style="font-size:0.75rem; font-weight:700; color:#334155;">🎯 Asignar padrón aprobado a la jornada:</label>' +
+          '<select id="rootPayrollCampaignSelect" class="form-select" style="margin-top:0.3rem; font-weight:600;">' + campaignOptions + '</select>' +
+        '</div>'
+      : '<div style="margin-top:0.9rem; font-size:0.75rem; color:#b45309;">⚠️ No hay jornadas registradas; el padrón solo actualizará el directorio maestro.</div>';
+
+    body.innerHTML = `
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.6rem; margin-bottom: 0.75rem;">
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.6rem; text-align:center;">
+          <div style="font-size:1.3rem; font-weight:800; color:#0f172a;">${data.total_rows ?? 0}</div>
+          <div style="font-size:0.62rem; text-transform:uppercase; color:#64748b; font-weight:700;">Filas leídas</div>
+        </div>
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.6rem; text-align:center;">
+          <div style="font-size:1.3rem; font-weight:800; color:#0369a1;">${data.unique_documents ?? 0}</div>
+          <div style="font-size:0.62rem; text-transform:uppercase; color:#64748b; font-weight:700;">Cédulas únicas</div>
+        </div>
+        <div style="background:${hasDupes ? '#fef3c7' : '#f0fdf4'}; border:1px solid ${hasDupes ? '#fde68a' : '#bbf7d0'}; border-radius:8px; padding:0.6rem; text-align:center;">
+          <div style="font-size:1.3rem; font-weight:800; color:${hasDupes ? '#b45309' : '#166534'};">${data.duplicate_count ?? 0}</div>
+          <div style="font-size:0.62rem; text-transform:uppercase; color:#64748b; font-weight:700;">Duplicados</div>
+        </div>
+      </div>
+      <div style="font-size:0.72rem; color:#64748b; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:0.45rem 0.6rem;">
+        📄 <strong>${escapeJornada(file.name || '—')}</strong> · ${Math.round((file.size || 0) / 1024)} KB
+        <span style="display:block; margin-top:0.15rem; word-break:break-all; opacity:0.7;">SHA-256: ${escapeJornada(file.sha256 || '—')}</span>
+      </div>
+      ${dupesHtml}
+      <div style="margin-top:0.75rem; font-size:0.76rem; color:${hasDupes ? '#b45309' : '#166534'};">
+        ${hasDupes
+          ? '⚠️ Existen conflictos. Debe seleccionar el registro a preservar por cada cédula duplicada antes de importar.'
+          : '✅ Sin duplicados. El padrón está listo para importar al directorio maestro.'}
+      </div>
+      ${campaignSelectHtml}`;
+
+    footer.innerHTML = `
+      <button id="rootPayrollAuditCancel" class="btn btn-outline" style="font-size:0.8rem;">Cerrar</button>
+      <button id="rootPayrollImportBtn" class="btn btn-primary" style="font-size:0.8rem; font-weight:700;">✅ Importar padrón (${data.unique_documents ?? 0} registros)</button>`;
+
+    // Resoluciones de duplicados por radio
+    body.querySelectorAll('input[type="radio"][data-doc]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        if (radio.checked) {
+          rootFileResolutions[radio.getAttribute('data-doc')] = parseInt(radio.getAttribute('data-index'), 10);
+        }
+      });
+    });
+
+    footer.querySelector('#rootPayrollAuditCancel').addEventListener('click', () => { modal.style.display = 'none'; });
+    footer.querySelector('#rootPayrollImportBtn').addEventListener('click', () => { importRootFilePadron(); });
+  }
+
+  async function importRootFilePadron() {
+    const modal = ensureRootFileModal();
+    const body = modal.querySelector('#rootPayrollAuditBody');
+    const footer = modal.querySelector('#rootPayrollAuditFooter');
+
+    // Validar que todos los duplicados tengan resolución explícita
+    if (rootFileAuditData && rootFileAuditData.has_duplicates) {
+      const unresolved = (rootFileAuditData.duplicate_warnings || []).filter(dw => rootFileResolutions[dw.document_id] === undefined);
+      if (unresolved.length > 0) {
+        if (window.Toast && typeof window.Toast.error === 'function') {
+          window.Toast.error(`Seleccione el registro a preservar para las ${unresolved.length} cédula(s) duplicada(s) restantes.`);
+        }
+        return;
+      }
+    }
+
+    footer.querySelector('#rootPayrollImportBtn').disabled = true;
+    body.innerHTML = '<div style="text-align:center; color:#64748b; padding:1.5rem;">⏳ Importando padrón al directorio maestro…</div>';
+
+    try {
+      const campaignSelect = document.getElementById('rootPayrollCampaignSelect');
+      const campaignId = campaignSelect ? campaignSelect.value : null;
+      const data = await API.post('/api/v1/payroll/root-file/import', {
+        filename: rootFileAuditData && rootFileAuditData.file ? rootFileAuditData.file.name : undefined,
+        duplicate_resolutions: rootFileResolutions,
+        campaign_id: campaignId || null
+      });
+      const rosterInfo = data.roster
+        ? ` · Padrón asignado a la jornada (${data.roster.total_beneficiaries} beneficiarios)`
+        : '';
+      const msg = (data.message || 'Padrón importado correctamente') + rosterInfo;
+      if (window.Toast && typeof window.Toast.success === 'function') {
+        window.Toast.success(msg);
+      } else if (typeof window.showToast === 'function') {
+        window.showToast(msg, 'success');
+      }
+      modal.style.display = 'none';
+      await loadJornadasSummary();
+      await loadTodaySummary();
+      if (typeof window.refreshPortalData === 'function') await window.refreshPortalData();
+      if (typeof window.loadWorkersDirectory === 'function') await window.loadWorkersDirectory();
+    } catch (err) {
+      const msg = (err && err.message) || 'Error importando padrón';
+      body.innerHTML = '<div style="color:#b91c1c; text-align:center; padding:1.5rem;">❌ ' + escapeJornada(msg) + '</div>';
+      footer.querySelector('#rootPayrollImportBtn').disabled = false;
+    }
+  }
+
+  // Renderizar el listado cronológico de jornadas con indicadores por nómina y combos asignados
+  function renderJornadasSummary(jornadas) {
+    const container = document.getElementById('jornadasSummaryList');
+    if (!container) return;
+
+    if (!jornadas || jornadas.length === 0) {
+      container.innerHTML = '<div style="text-align: center; color: #64748b; padding: 1.5rem; font-size: 0.85rem;">No hay jornadas registradas.</div>';
+      return;
+    }
+
+    const STATUS = {
+      en_curso: { label: 'EN CURSO (ACTIVA)', bg: '#dcfce7', color: '#15803d', border: '#bbf7d0', dot: '🟢' },
+      programada: { label: 'PROGRAMADA', bg: '#fef9c3', color: '#854d0e', border: '#fde68a', dot: '🟡' },
+      suspendida: { label: 'SUSPENDIDA', bg: '#fef3c7', color: '#b45309', border: '#fde68a', dot: '⏸️' },
+      finalizada: { label: 'FINALIZADA', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1', dot: '⚪' }
+    };
+    const TARGET = {
+      all: 'Nómina completa',
+      activo: 'Nómina activos',
+      jubilado: 'Jubilados / Pensionados',
+      contratado: 'Nómina contratados'
+    };
+
+    const miniKpi = (label, value, valueColor, tip) => `
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.5rem 0.6rem; text-align: center;" ${tip ? `title="${escapeJornada(tip)}"` : ''}>
+        <div style="font-size: 0.6rem; text-transform: uppercase; font-weight: 700; color: #64748b; letter-spacing: 0.02em;">${label}</div>
+        <div style="font-size: 1.15rem; font-weight: 800; color: ${valueColor || '#0f172a'};">${value ?? 0}</div>
+      </div>`;
+
+    container.innerHTML = jornadas.map((j) => {
+      const s = STATUS[j.status] || STATUS.finalizada;
+      const active = j.status === 'en_curso';
+      const combosHtml = (j.combos && j.combos.length)
+        ? j.combos.map((c) => `<span class="badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size:0.7rem; padding:0.2rem 0.5rem; border-radius:999px; font-weight:700;">${escapeJornada(c.icon || '🍱')} ${escapeJornada(c.name)}</span>`).join(' ')
+        : '<span style="color:#94a3b8; font-size:0.75rem;">Sin combos asignados</span>';
+
+      const rosterBadgeHtml = j.roster_loaded
+        ? `<span class="badge" style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; font-size:0.68rem; font-weight:700; padding:0.2rem 0.5rem; border-radius:999px;" title="Padrón aprobado de esta jornada">📋 Padrón v${j.roster_version}: ${j.total_eligible} beneficiarios${j.roster_source === 'root_excel_file' ? ' (Excel)' : ''}</span>`
+        : `<span class="badge" style="background:#fffbeb; color:#b45309; border:1px solid #fde68a; font-size:0.68rem; font-weight:700; padding:0.2rem 0.5rem; border-radius:999px;">📋 Padrón pendiente de carga</span>`;
+
+      const rosterActionHtml = canManageRosters()
+        ? `<button class="btn btn-outline btn-load-roster-excel" data-id="${escapeJornada(j.id)}" data-name="${escapeJornada(j.name)}" style="font-size:0.72rem; font-weight:700; border-color:#f59e0b; color:#b45309; background:#fffbeb; padding:0.22rem 0.6rem; border-radius:6px;" title="Auditar bd-dic.xlsx y asignar el padrón aprobado a esta jornada">📂 Cargar padrón (Excel)</button>`
+        : '';
+
+      return `
+        <div style="border:1px solid ${active ? '#4ade80' : '#e2e8f0'}; background:${active ? '#f0fdf4' : '#ffffff'}; border-radius:12px; padding:0.9rem 1rem; box-shadow:0 2px 8px rgba(0,0,0,0.04);">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:0.9rem;">
+            <div style="min-width:230px; flex:1;">
+              <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                <span style="font-size:1.15rem;">${s.dot}</span>
+                <strong style="font-size:0.98rem; color:#0f172a;">${escapeJornada(j.name)}</strong>
+                <span class="badge" style="background:${s.bg}; color:${s.color}; border:1px solid ${s.border}; font-size:0.66rem; font-weight:800; padding:0.18rem 0.5rem; border-radius:999px;">${s.label}</span>
+              </div>
+              <div style="font-size:0.72rem; color:#64748b; margin-top:0.35rem;">
+                🗓️ ${escapeJornada(j.start_date || '—')} → ${escapeJornada(j.end_date || '—')} &nbsp;·&nbsp; 👥 ${TARGET[j.target_group] || escapeJornada(j.target_group) || 'Nómina completa'}
+              </div>
+              <div style="margin-top:0.55rem; display:flex; gap:0.35rem; flex-wrap:wrap;">${rosterBadgeHtml}</div>
+              <div style="margin-top:0.55rem; display:flex; gap:0.35rem; flex-wrap:wrap;">${combosHtml}</div>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(92px, 1fr)); gap:0.5rem; min-width:330px; flex:1.4;">
+              ${miniKpi('Nómina de esta Jornada', j.total_eligible, null, 'Total de beneficiarios del padrón aprobado para esta jornada. No cambia al entregar combos.')}
+              ${miniKpi('Combos en la Jornada', j.combos_count, '#0284c7', 'Tipos de combo asignados a esta jornada (no es cantidad entregada).')}
+              ${miniKpi('Programados', j.total_combos_programados, null, 'Nómina × combos asignados a esta jornada.')}
+              ${miniKpi('Entregados', j.total_combos_delivered, '#16a34a', 'Combos despachados en vivo.')}
+              ${miniKpi('Pendientes', j.total_combos_remaining, '#dc2626', 'Remanente por retirar en mesa.')}
+            </div>
+          </div>
+          ${rosterActionHtml ? `<div style="margin-top:0.6rem; display:flex; justify-content:flex-end;">${rosterActionHtml}</div>` : ''}
+        </div>`;
+    }).join('');
   }
 
   // Renderizar despachos recientes simplificados y agrupados por funcionario
@@ -1017,6 +1373,8 @@ window.ManualDispatch = (function() {
     searchWorker,
     loadDepartmentsList,
     loadTodaySummary,
+    loadJornadasSummary,
+    snapshotRoster,
     openRecentDeliveriesModal,
     closeRecentDeliveriesModal,
     handleResetDeliveries
@@ -1025,14 +1383,22 @@ window.ManualDispatch = (function() {
 
 // Helper global y auto-inicializar cuando el DOM esté listo
 window.loadManualDispatchStats = () => {
+  const tasks = [];
   if (window.ManualDispatch && typeof window.ManualDispatch.loadTodaySummary === 'function') {
-    return window.ManualDispatch.loadTodaySummary();
+    tasks.push(window.ManualDispatch.loadTodaySummary());
   }
+  if (window.ManualDispatch && typeof window.ManualDispatch.loadJornadasSummary === 'function') {
+    tasks.push(window.ManualDispatch.loadJornadasSummary());
+  }
+  return tasks.length ? Promise.allSettled(tasks) : Promise.resolve();
 };
 
 window.addEventListener('combos:updated', () => {
   if (window.ManualDispatch && typeof window.ManualDispatch.loadTodaySummary === 'function') {
     window.ManualDispatch.loadTodaySummary();
+  }
+  if (window.ManualDispatch && typeof window.ManualDispatch.loadJornadasSummary === 'function') {
+    window.ManualDispatch.loadJornadasSummary();
   }
 });
 
@@ -1041,6 +1407,9 @@ window.addEventListener('delivery:completed', (e) => {
   console.log('⚡ [MANUAL DISPATCH] Evento delivery:completed detectado, refrescando feed en vivo...');
   if (window.ManualDispatch && typeof window.ManualDispatch.loadTodaySummary === 'function') {
     window.ManualDispatch.loadTodaySummary();
+  }
+  if (window.ManualDispatch && typeof window.ManualDispatch.loadJornadasSummary === 'function') {
+    window.ManualDispatch.loadJornadasSummary();
   }
 });
 
@@ -1053,6 +1422,9 @@ if ('BroadcastChannel' in window) {
         console.log('📡 [MANUAL DISPATCH] Mensaje BroadcastChannel recibido:', event.data);
         if (window.ManualDispatch && typeof window.ManualDispatch.loadTodaySummary === 'function') {
           window.ManualDispatch.loadTodaySummary();
+        }
+        if (window.ManualDispatch && typeof window.ManualDispatch.loadJornadasSummary === 'function') {
+          window.ManualDispatch.loadJornadasSummary();
         }
       }
     };
@@ -1074,6 +1446,9 @@ window.addEventListener('storage', (e) => {
 window.addEventListener('focus', () => {
   if (window.ManualDispatch && typeof window.ManualDispatch.loadTodaySummary === 'function') {
     window.ManualDispatch.loadTodaySummary();
+  }
+  if (window.ManualDispatch && typeof window.ManualDispatch.loadJornadasSummary === 'function') {
+    window.ManualDispatch.loadJornadasSummary();
   }
 });
 
