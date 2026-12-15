@@ -29,7 +29,7 @@ window.loadTemplates = async function() {
   }
 
   try {
-    const res = await fetch('/templates/modals.html?v=4.5');
+    const res = await fetch('/templates/modals.html?v=4.6');
     if (!res.ok) {
       throw new Error(`Error HTTP ${res.status}: ${res.statusText}`);
     }

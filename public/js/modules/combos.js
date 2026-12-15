@@ -908,9 +908,9 @@ window.initCombosManagement = function() {
   });
 };
 
-window.populateCampaignCombosSelect = async function(selectedId = null) {
-  const comboSelect = document.getElementById('campaignComboSelect');
-  if (!comboSelect) return;
+window.populateCampaignCombosSelect = async function(selectedIds = null) {
+  const container = document.getElementById('campaignComboChecklist');
+  if (!container) return;
 
   try {
     let combosList = [];
@@ -932,41 +932,42 @@ window.populateCampaignCombosSelect = async function(selectedId = null) {
 
     cachedCombosList = combosList;
 
-    const isAllFourSelected = !selectedId || selectedId === 'all_four_combos';
-    comboSelect.replaceChildren(new Option(
-      '✨ Despacho Integral: Cuatro Combos (Víveres, Higiene, Limpieza y Charcutería)',
-      'all_four_combos',
-      isAllFourSelected,
-      isAllFourSelected
-    ));
+    // Si no se indicó selección, marcar todos por defecto (Despacho Integral)
+    const selectedSet = new Set(
+      Array.isArray(selectedIds)
+        ? selectedIds
+        : (selectedIds ? [selectedIds] : combosList.map(c => c.id))
+    );
 
-    combosList.forEach(cb => {
-      const isSelected = Boolean(selectedId && cb.id === selectedId);
-      comboSelect.appendChild(new Option(
-        `${cb.icon || '🍱'} ${cb.name} (${cb.category || 'general'})`,
-        cb.id,
-        isSelected,
-        isSelected
-      ));
-    });
-
-    if (selectedId) {
-      comboSelect.value = selectedId;
-    }
+    container.innerHTML = combosList.map(cb => {
+      const checked = selectedSet.has(cb.id) ? 'checked' : '';
+      return `
+        <label style="display: flex; align-items: center; gap: 0.5rem; padding: 0.32rem 0.45rem; border-radius: 6px; cursor: pointer; font-size: 0.78rem; font-weight: 600; background: #ffffff; border: 1px solid #e2e8f0;">
+          <input type="checkbox" class="campaign-combo-checkbox" data-combo-id="${escapeCampaignHTML(cb.id)}" data-name="${escapeCampaignHTML(cb.name)}" ${checked} style="width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer;" />
+          <span>${escapeCampaignHTML(cb.icon || '🍱')} ${escapeCampaignHTML(cb.name)}</span>
+        </label>`;
+    }).join('');
 
     if (typeof window.renderComboPointsAssignment === 'function') {
       window.renderComboPointsAssignment();
     }
   } catch (err) {
-    console.error('Error poblando combos select:', err);
-    comboSelect.innerHTML = `
-      <option value="all_four_combos" selected>✨ Despacho Integral: Cuatro Combos (Víveres, Higiene, Limpieza y Charcutería)</option>
-      <option value="c1a2b3c4-1111-2222-3333-444455556666">🌾 Combo de Víveres Secos (Canasta Básica)</option>
-    `;
-    if (typeof window.renderComboPointsAssignment === 'function') {
-      window.renderComboPointsAssignment();
-    }
+    console.error('Error poblando checklist de combos:', err);
+    container.innerHTML = '<div style="font-size:0.78rem; color:#b91c1c;">Error cargando combos.</div>';
   }
+};
+
+// Devuelve los combos actualmente marcados en el checklist del modal de jornada
+window.getSelectedCampaignCombos = function() {
+  const container = document.getElementById('campaignComboChecklist');
+  const ids = [];
+  if (container) {
+    container.querySelectorAll('.campaign-combo-checkbox:checked').forEach(cb => {
+      ids.push(cb.getAttribute('data-combo-id'));
+    });
+  }
+  const list = (typeof cachedCombosList !== 'undefined' && Array.isArray(cachedCombosList)) ? cachedCombosList : [];
+  return ids.map(id => list.find(c => c.id === id) || { id, name: 'Combo Institucional', icon: '🍱', category: 'general' });
 };
 
 window.reloadDistributionPoints = async function(selectedId = null) {
@@ -1014,14 +1015,13 @@ window.reloadDistributionPoints = async function(selectedId = null) {
 };
 
 window.renderComboPointsAssignment = function() {
-  const comboSelect = document.getElementById('campaignComboSelect');
   const pointSelect = document.getElementById('campaignPointSelect');
   const defaultNotice = document.getElementById('comboPointsDefaultNotice');
   const defaultNameEl = document.getElementById('comboPointsDefaultName');
   const listContainer = document.getElementById('comboPointsListContainer');
   const customCheck = document.getElementById('toggleCustomComboPointsCheck');
 
-  if (!comboSelect || !pointSelect) return;
+  if (!pointSelect) return;
 
   const currentPointId = pointSelect.value || (cachedDistributionPoints[0] ? cachedDistributionPoints[0].id : '');
   const selectedPointOption = pointSelect.options[pointSelect.selectedIndex];
@@ -1031,29 +1031,10 @@ window.renderComboPointsAssignment = function() {
     defaultNameEl.textContent = pointName;
   }
 
-  // Identificar qué combos aplican según la selección
-  const comboVal = comboSelect.value;
-  const safeCombosList = (typeof cachedCombosList !== 'undefined' && Array.isArray(cachedCombosList))
-    ? cachedCombosList
+  // Identificar qué combos aplican según la selección (checklist)
+  const activeCombos = (typeof window.getSelectedCampaignCombos === 'function')
+    ? window.getSelectedCampaignCombos()
     : [];
-  let activeCombos = [];
-  if (comboVal === 'all_four_combos') {
-    activeCombos = (safeCombosList.length > 0)
-      ? safeCombosList
-      : [
-          { id: 'c1a2b3c4-1111-2222-3333-444455556666', name: 'Combo de Víveres Secos (Canasta Básica)', icon: '🌾', category: 'bolsa_viveres' },
-          { id: '3df50537-3333-4fce-8bdc-f4ecbb567adf', name: 'Combo de Higiene Personal', icon: '🧼', category: 'combo_higienico' },
-          { id: '2e39c4a5-0611-4a03-b10c-08ef7e270684', name: 'Combo de Limpieza', icon: '🧹', category: 'combo_limpieza' },
-          { id: 'c1a2b3c4-1111-2222-3333-444455557777', name: 'Combo de Charcutería', icon: '🧀', category: 'combo_proteico' }
-        ];
-  } else {
-    const single = safeCombosList.find(cb => cb.id === comboVal);
-    if (single) {
-      activeCombos = [single];
-    } else {
-      activeCombos = [{ id: comboVal, name: 'Combo Institucional', icon: '🍱', category: 'general' }];
-    }
-  }
 
   const isCustom = customCheck ? customCheck.checked : false;
 
@@ -1262,21 +1243,14 @@ window.openEditCampaignModal = async function(campaignId) {
   const notifyCheck = document.getElementById('campaignNotifyCheck');
   if (notifyCheck) notifyCheck.checked = false;
 
+  const existingComboIds = (camp.combos && camp.combos.length > 0)
+    ? camp.combos.map(c => c.id)
+    : (camp.combo_id ? [camp.combo_id] : []);
+
   await Promise.allSettled([
-    window.populateCampaignCombosSelect(),
+    window.populateCampaignCombosSelect(existingComboIds),
     window.reloadDistributionPoints(camp.distribution_point_id)
   ]);
-
-  const comboSelect = document.getElementById('campaignComboSelect');
-  if (comboSelect) {
-    if (camp.combos && camp.combos.length > 1) {
-      comboSelect.value = 'all_four_combos';
-    } else if (camp.combos && camp.combos.length === 1) {
-      comboSelect.value = camp.combos[0].id;
-    } else if (camp.combo_id) {
-      comboSelect.value = camp.combo_id;
-    }
-  }
 
   const pointSelect = document.getElementById('campaignPointSelect');
   if (pointSelect && camp.distribution_point_id) {
@@ -1856,7 +1830,7 @@ window.setupCampaignsManagement = function() {
 
   const startInput = document.getElementById('campaignStartDateInput');
   const endInput = document.getElementById('campaignEndDateInput');
-  const comboSelect = document.getElementById('campaignComboSelect');
+  const comboChecklist = document.getElementById('campaignComboChecklist');
   const pointSelect = document.getElementById('campaignPointSelect');
   const customCheck = document.getElementById('toggleCustomComboPointsCheck');
 
@@ -1901,7 +1875,7 @@ window.setupCampaignsManagement = function() {
 
   // Registrar event listeners usando funciones nombradas
   pointSelect?.addEventListener('change', handlePointChange);
-  comboSelect?.addEventListener('change', handleComboChange);
+  comboChecklist?.addEventListener('change', handleComboChange);
   customCheck?.addEventListener('change', handleCustomCheckChange);
   btnOpen?.addEventListener('click', handleOpenClick);
   btnClose?.addEventListener('click', closeModal);
@@ -1920,7 +1894,6 @@ window.setupCampaignsManagement = function() {
     const name = document.getElementById('campaignNameInput')?.value.trim();
     const start_date = startInput?.value;
     const end_date = endInput?.value;
-    const comboSelectValue = document.getElementById('campaignComboSelect')?.value;
     const distribution_point_id = document.getElementById('campaignPointSelect')?.value;
     const target_group = document.getElementById('campaignTargetSelect')?.value;
     const description = document.getElementById('campaignDescriptionInput')?.value.trim();
@@ -1953,6 +1926,24 @@ window.setupCampaignsManagement = function() {
     }
 
     try {
+      const selectedCombos = (typeof window.getSelectedCampaignCombos === 'function')
+        ? window.getSelectedCampaignCombos()
+        : [];
+      const activeComboIds = selectedCombos.map(c => c.id).filter(Boolean);
+
+      if (activeComboIds.length === 0) {
+        if (alertBox) {
+          alertBox.textContent = 'Seleccione al menos un combo o beneficio para la jornada.';
+          alertBox.style.display = 'block';
+        }
+        Toast.error('Seleccione al menos un combo o beneficio para la jornada.');
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = originalBtnContent;
+        }
+        return;
+      }
+
       const payload = {
         name,
         start_date,
@@ -1960,28 +1951,14 @@ window.setupCampaignsManagement = function() {
         distribution_point_id: distribution_point_id || null,
         target_group: target_group || 'all',
         description: description || '',
-        auto_generate_entitlements
+        auto_generate_entitlements,
+        combo_ids: activeComboIds
       };
-
-      if (comboSelectValue === 'all_four_combos') {
-        payload.combo_ids = [
-          'c1a2b3c4-1111-2222-3333-444455556666',
-          '3df50537-3333-4fce-8bdc-f4ecbb567adf',
-          '2e39c4a5-0611-4a03-b10c-08ef7e270684',
-          'c1a2b3c4-1111-2222-3333-444455557777'
-        ];
-      } else {
-        payload.combo_id = comboSelectValue || null;
-      }
 
       // Asignación de Punto / Sede por Combo (Predeterminado: todos a la misma sede única)
       const customCheck = document.getElementById('toggleCustomComboPointsCheck');
       const isCustomPoints = customCheck && customCheck.checked;
       const combo_point_assignments = {};
-
-      const activeComboIds = (comboSelectValue === 'all_four_combos')
-        ? (payload.combo_ids || [])
-        : [comboSelectValue];
 
       if (isCustomPoints) {
         document.querySelectorAll('.combo-point-select').forEach(sel => {
@@ -2146,12 +2123,12 @@ window.setupCampaignInlineComboManagement = function() {
       const res = await API.post('/api/v1/admin/combos', payload);
       const newCombo = res?.combo || { id: res?.id, name };
 
-      // Actualizar el selector de combos de la jornada y seleccionar el nuevo
-      await window.populateCampaignCombosSelect(newCombo.id);
-      const comboSelect = document.getElementById('campaignComboSelect');
-      if (comboSelect && newCombo.id) {
-        comboSelect.value = newCombo.id;
-      }
+      // Re-poblar el checklist conservando los combos ya marcados y marcar el nuevo
+      const currentSelectedIds = (typeof window.getSelectedCampaignCombos === 'function')
+        ? window.getSelectedCampaignCombos().map(c => c.id)
+        : [];
+      const mergedIds = Array.from(new Set([...currentSelectedIds, newCombo.id].filter(Boolean)));
+      await window.populateCampaignCombosSelect(mergedIds);
 
       if (typeof window.renderComboPointsAssignment === 'function') {
         window.renderComboPointsAssignment();

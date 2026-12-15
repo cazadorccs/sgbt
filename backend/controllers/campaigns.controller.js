@@ -666,65 +666,84 @@ const updateCampaign = async (req, res) => {
         db.prepare('UPDATE campaign_combos SET distribution_point_id = ? WHERE campaign_id = ?').run(validPointId, id);
       }
 
-      // Reconciliar entitlements pendientes si la campaña aún no ha tenido entregas o para actualizar las fechas/puntos
+      // Reconciliar entitlements pendientes (respetando entregas ya reclamadas)
       const claimedDeliveries = db.prepare(`
         SELECT COUNT(*) as count FROM daily_entitlements WHERE campaign_id = ? AND status = 'claimed'
       `).get(id)?.count || 0;
 
-      if (claimedDeliveries === 0 && (finalComboIds !== null || target_group || start_date || distribution_point_id !== undefined)) {
-        // Si no hay ninguna entrega reclamada aún, podemos sincronizar limpiamente los entitlements pendientes
-        db.prepare("DELETE FROM daily_entitlements WHERE campaign_id = ? AND status = 'pending'").run(id);
+      // Beneficiarios: padrón aprobado de la jornada si existe; si no, directorio maestro
+      const rosterMembers = rosterService.getActiveRosterMembers(db, id);
+      let workerIds = [];
+      if (rosterMembers.length > 0) {
+        workerIds = rosterMembers.map(m => m.worker_id);
+      } else {
+        let workerQuery = "SELECT id FROM workers WHERE status = 'active' AND document_id NOT IN ('V-99995001', 'V-18456123', 'V-11123987', 'V-00000000', '00000000', '')";
+        if (targetGroup === 'activo') workerQuery += " AND worker_type = 'activo'";
+        else if (targetGroup === 'jubilado') workerQuery += " AND worker_type IN ('jubilado', 'pensionado')";
+        else if (targetGroup === 'contratado') workerQuery += " AND worker_type = 'contratado'";
+        workerIds = db.prepare(workerQuery).all().map(w => w.id);
+      }
 
-        let combosForEntitlements = validCombos;
-        if (combosForEntitlements.length === 0) {
-          const existingCampCombos = db.prepare('SELECT combo_id FROM campaign_combos WHERE campaign_id = ?').all(id);
-          combosForEntitlements = existingCampCombos.map(c => c.combo_id);
-          if (combosForEntitlements.length === 0 && primaryComboId) combosForEntitlements = [primaryComboId];
-        }
+      // Combos finales de la jornada tras la actualización
+      let combosForEntitlements = validCombos;
+      if (combosForEntitlements.length === 0) {
+        const existingCampCombos = db.prepare('SELECT combo_id FROM campaign_combos WHERE campaign_id = ?').all(id);
+        combosForEntitlements = existingCampCombos.map(c => c.combo_id);
+        if (combosForEntitlements.length === 0 && primaryComboId) combosForEntitlements = [primaryComboId];
+      }
 
-        if (combosForEntitlements.length > 0 && auto_generate_entitlements !== false) {
-          let workerQuery = "SELECT id FROM workers WHERE status = 'active' AND document_id NOT IN ('V-99995001', 'V-18456123', 'V-11123987', 'V-00000000', '00000000', '')";
-          if (targetGroup === 'activo') workerQuery += " AND worker_type = 'activo'";
-          else if (targetGroup === 'jubilado') workerQuery += " AND worker_type IN ('jubilado', 'pensionado')";
-          else if (targetGroup === 'contratado') workerQuery += " AND worker_type = 'contratado'";
-
-          const workers = db.prepare(workerQuery).all();
-          const insertEntitlement = db.prepare(`
-            INSERT INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status, campaign_id, distribution_point_id)
-            VALUES (?, ?, ?, ?, 'jornada_continua', 'pending', ?, ?)
-            ON CONFLICT(worker_id, valid_date, combo_id) DO UPDATE SET
-              campaign_id = excluded.campaign_id,
-              distribution_point_id = excluded.distribution_point_id
-          `);
-
-          for (const w of workers) {
-            for (const cId of combosForEntitlements) {
-              let assignedPoint = validPointId;
-              if (combo_point_assignments && combo_point_assignments[cId]) {
-                const ptCheck = db.prepare('SELECT id FROM distribution_points WHERE id = ?').get(combo_point_assignments[cId]);
-                if (ptCheck) assignedPoint = ptCheck.id;
-              }
-              insertEntitlement.run(crypto.randomUUID(), w.id, cId, targetStartDate, id, assignedPoint);
+      const generatePending = (comboIds) => {
+        if (comboIds.length === 0 || workerIds.length === 0 || auto_generate_entitlements === false) return;
+        const insertEntitlement = db.prepare(`
+          INSERT INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status, campaign_id, distribution_point_id)
+          VALUES (?, ?, ?, ?, 'jornada_continua', 'pending', ?, ?)
+          ON CONFLICT(worker_id, valid_date, combo_id) DO UPDATE SET
+            campaign_id = excluded.campaign_id,
+            distribution_point_id = excluded.distribution_point_id
+        `);
+        for (const wId of workerIds) {
+          for (const cId of comboIds) {
+            let assignedPoint = validPointId;
+            if (combo_point_assignments && combo_point_assignments[cId]) {
+              const ptCheck = db.prepare('SELECT id FROM distribution_points WHERE id = ?').get(combo_point_assignments[cId]);
+              if (ptCheck) assignedPoint = ptCheck.id;
             }
+            insertEntitlement.run(crypto.randomUUID(), wId, cId, targetStartDate, id, assignedPoint);
           }
         }
-      } else if (claimedDeliveries > 0) {
-        // Si ya hay entregas reclamadas, actualizar fecha y sede en los entitlements pendientes solo si cambió la fecha
+      };
+
+      if (claimedDeliveries === 0) {
+        // Sin entregas reclamadas: regenerar pendientes de forma limpia
+        if (finalComboIds !== null || target_group || start_date || distribution_point_id !== undefined) {
+          db.prepare("DELETE FROM daily_entitlements WHERE campaign_id = ? AND status = 'pending'").run(id);
+          generatePending(combosForEntitlements);
+        }
+      } else {
+        // Ya existen entregas: solo agregar pendientes para combos NUEVOS (sin tocar los entregados)
+        const existingComboIds = new Set(
+          db.prepare('SELECT DISTINCT combo_id FROM daily_entitlements WHERE campaign_id = ?').all(id).map(r => r.combo_id)
+        );
+        const newCombos = combosForEntitlements.filter(cId => !existingComboIds.has(cId));
+        if (newCombos.length > 0) {
+          generatePending(newCombos);
+        }
+
         if (start_date && start_date !== camp.start_date) {
           try {
             db.prepare(`
-              UPDATE daily_entitlements 
-              SET valid_date = ? 
+              UPDATE daily_entitlements
+              SET valid_date = ?
               WHERE campaign_id = ? AND status = 'pending' AND valid_date = ?
             `).run(start_date, id, camp.start_date);
           } catch (e) {
             const pendings = db.prepare(`
-              SELECT id, worker_id, combo_id FROM daily_entitlements 
+              SELECT id, worker_id, combo_id FROM daily_entitlements
               WHERE campaign_id = ? AND status = 'pending' AND valid_date = ?
             `).all(id, camp.start_date);
             for (const p of pendings) {
               const exists = db.prepare(`
-                SELECT id FROM daily_entitlements 
+                SELECT id FROM daily_entitlements
                 WHERE worker_id = ? AND combo_id = ? AND valid_date = ? AND id != ?
               `).get(p.worker_id, p.combo_id, start_date, p.id);
               if (exists) {

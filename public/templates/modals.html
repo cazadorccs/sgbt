@@ -1011,7 +1011,7 @@
       <div class="form-grid-2">
         <div class="input-group">
           <div class="input-header-row">
-            <label for="campaignComboSelect">Combo / Beneficio: <span class="required-indicator" title="Campo obligatorio">*</span></label>
+            <label>Combos / Beneficios: <span class="required-indicator" title="Campo obligatorio">*</span></label>
             <div class="input-header-actions" style="display: flex; gap: 0.35rem;">
               <button type="button" id="btnAddComboFromCampaign" class="btn btn-outline btn-pill-action"
                 style="color: var(--primary); border-color: rgba(2, 132, 199, 0.35); background: rgba(2, 132, 199, 0.06);"
@@ -1024,13 +1024,9 @@
               </button>
             </div>
           </div>
-          <select id="campaignComboSelect" class="form-select" style="font-weight: 600;">
-            <option value="all_four_combos" selected>✨ Despacho Integral: Cuatro Combos (Víveres, Higiene, Limpieza y Charcutería)</option>
-            <option value="c1a2b3c4-1111-2222-3333-444455556666">🌾 Bolsa de Víveres Secos (Canasta Básica MIPPCI)</option>
-            <option value="c1a2b3c4-1111-2222-3333-444455557777">🧀 Combo Charcutería (Proteína Fresca)</option>
-            <option value="3df50537-3333-4fce-8bdc-f4ecbb567adf">🧼 Combo de Higiene Personal</option>
-            <option value="2e39c4a5-0611-4a03-b10c-08ef7e270684">🧹 Combo de Limpieza</option>
-          </select>
+          <div id="campaignComboChecklist" style="border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.5rem 0.7rem; max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 0.3rem; background: #ffffff;">
+            <div style="font-size: 0.78rem; color: #94a3b8;">⏳ Cargando combos…</div>
+          </div>
         </div>
         <div class="input-group">
           <div class="input-header-row">
