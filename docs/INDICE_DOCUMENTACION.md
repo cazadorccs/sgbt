@@ -29,7 +29,7 @@ Este documento es el mapa de entrada del paquete documental de entrega. La docum
 | Sincronización multinodo | `sequence` | [sincronizacion-multinodo.html](diagrams/sincronizacion-multinodo.html) | [sincronizacion-multinodo.json](diagrams/sincronizacion-multinodo.json) | `backend/services/delivery_hydration.service.js`, `backend/services/cloud_sync.service.js`, `manual_dispatch.controller.js` |
 | Ciclo de vida de la entrega | `lifecycle` | [ciclo-vida-entrega.html](diagrams/ciclo-vida-entrega.html) | [ciclo-vida-entrega.json](diagrams/ciclo-vida-entrega.json) | `operador.controller.js`, `payroll.controller.js`, `db.js`, `campaigns.controller.js` |
 
-Diagramas previos disponibles en el mismo centro: C4 de contenedores, user journey con passkeys, ERD base y distribución móvil PWA/TWA.
+Diagramas disponibles en el mismo centro: C4 de contenedores, user journey con passkeys, ERD actualizado con las 29 tablas del esquema actual y distribución móvil PWA/TWA.
 
 ## Manuales de entrega
 

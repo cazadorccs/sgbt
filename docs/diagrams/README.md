@@ -20,7 +20,7 @@ Cada diagrama es un archivo HTML autónomo (`standalone`), con capacidades nativ
 | **Ciclo de vida de la entrega** | `lifecycle` | [ciclo-vida-entrega.html](./ciclo-vida-entrega.html) | [ciclo-vida-entrega.json](./ciclo-vida-entrega.json) | Estados pending, claimed, respaldo cloud pendiente, sincronizado, cola offline, expirado y bloqueo de duplicados. |
 | **Arquitectura General (C4 Nivel 2)** | `architecture` | [c4-containers.html](./c4-containers.html) | [c4-containers.json](./c4-containers.json) | Modelo de contenedores C4: actores institucionales, frontends PWA, servicios core backend (Cripto, Idempotencia, SSE) y persistencia híbrida SQLite WAL + Supabase Cloud. |
 | **Flujo de Retiro y User Journey** | `sequence` | [user-journey-sequence.html](./user-journey-sequence.html) | [user-journey-sequence.json](./user-journey-sequence.json) | Secuencia cronológica del despacho con Passkeys FIDO2: biometría local en Secure Enclave, escaneo de QR dinámico temporal (180s), verificación ECDSA P-256, deducción atómica y feedback háptico. |
-| **Modelo de Datos Relacional (ERD)** | `erd` | [modelo-datos-erd.html](./modelo-datos-erd.html) | [modelo-datos-erd.json](./modelo-datos-erd.json) | Modelo entidad-relación dividido en 3 dominios funcionales (Identidad, Beneficios y Auditoría), con integridad referencial estricta, índice de reclamo diario único e idempotencia. |
+| **Modelo de Datos Relacional (ERD actualizado)** | `erd` | [modelo-datos-erd.html](./modelo-datos-erd.html) | [modelo-datos-erd.json](./modelo-datos-erd.json) | Esquema real de 29 tablas y 296 columnas en 5 dominios (identidad, seguridad, beneficios, operación e infraestructura), con PK/FK/UK, 34 relaciones e índice anti-fraude. |
 | **Distribución Móvil Dual (PWA / TWA)** | `architecture` | [distribucion-movil-twa.html](./distribucion-movil-twa.html) | [distribucion-movil-twa.json](./distribucion-movil-twa.json) | Estrategia de despliegue móvil: PWA Edge-to-Edge para Beneficiarios y empaquetado APK Nativo TWA / Bubblewrap con Modo Kiosco y Screen Wake Lock para Operadores de Almacén. |
 
 ---
@@ -38,10 +38,13 @@ Cada diagrama es un archivo HTML autónomo (`standalone`), con capacidades nativ
 - **Fase 2 (Escaneo en Almacén):** Lectura óptica en punto de control y envío con cabecera `Idempotency-Key` a `/auth/verify-qr`.
 - **Fase 3 (Idempotencia y Despacho):** Comprobación en `idx_unique_daily_claim`, inserción transaccional atómica, emisión de SSE a monitores institucionales y vibración háptica multimodal al operador.
 
-### 3. [Diagrama de Modelo de Datos (ERD)](./modelo-datos-erd.html)
-- **Dominio Identidad (`identity`):** `departments`, `workers` y `passkey_credentials`.
-- **Dominio Beneficios (`benefits`):** `combos`, `campaigns` y `daily_entitlements`.
-- **Dominio Auditoría (`audit`):** `deliveries` (con clave foránea compuesta, firma criptográfica y flag de sincronización), `idempotency_keys` (retención de claves y replay cacheado) y `audit_logs` (trazabilidad forense).
+### 3. [Diagrama de Modelo de Datos (ERD actualizado)](./modelo-datos-erd.html)
+- **Cobertura:** 29 tablas reales, 296 atributos y 34 relaciones de llave foránea derivadas del esquema SQLite.
+- **Dominio Identidad (`identidad`):** `departments`, `workers` y `operadores_puesto_autorizados`.
+- **Dominio Seguridad (`seguridad`):** credenciales passkey, huellas, NFC, MFA, sesiones por dispositivo, bloqueo de login, candados de hardware, tokens revocados, push e idempotencia.
+- **Dominio Beneficios (`beneficios`):** combos, puntos de distribución, jornadas, unión multi-combo, padrones versionados, entitlements y deliveries.
+- **Dominio Operación (`operacion`):** lotes departamentales, actas ministeriales, notificaciones, bitácora de nómina y configuración del tenant.
+- **Dominio Infraestructura (`infraestructura`):** outbox de eventos, logs de actividad y control de migraciones.
 
 ### 4. [Diagrama de Distribución Móvil Dual (PWA / TWA)](./distribucion-movil-twa.html)
 - **Infraestructura Base:** Verificación criptográfica con Digital Asset Links SHA-256 (`/.well-known/assetlinks.json`) y configuración `twa-manifest.json`.

@@ -2,274 +2,2102 @@
   "schema_version": 1,
   "diagram_type": "erd",
   "meta": {
-    "title": "Modelo de Datos Entidad-Relación - SGBT MIPPCI",
-    "subtitle": "Estructura Relacional SQLite / Supabase con Integridad Referencial e Idempotencia",
-    "output": "public/diagrams/modelo-datos-erd.html",
-    "quality_profile": "showcase",
-    "views": [
-      {
-        "id": "identidad",
-        "label": "Identidad y Passkeys",
-        "focus": ["departments", "workers", "passkey_credentials"],
-        "note": "Estructura organizativa y credenciales criptográficas FIDO2 sin contraseñas."
-      },
-      {
-        "id": "despacho",
-        "label": "Beneficios y Despacho",
-        "focus": ["combos", "campaigns", "deliveries", "workers"],
-        "note": "Asignación, cuota de combos y registro transaccional de retiro atómico."
-      },
-      {
-        "id": "auditoria",
-        "label": "Auditoría e Idempotencia",
-        "focus": ["deliveries", "idempotency_keys", "audit_logs"],
-        "note": "Trazabilidad forense inmutable y protección contra reintentos de red."
-      }
-    ]
+    "title": "Modelo de datos SGBT ? 29 tablas del esquema actual",
+    "locale": "es",
+    "output": "docs/diagrams/modelo-datos-erd.html",
+    "quality_profile": "standard",
+    "repository": {
+      "url": "https://github.com/cazadorccs/sgbt.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "73801c804648927c8cf750bb474ee15a645c81ef"
+    }
   },
   "layout": {
     "mode": "grid",
-    "gapX": 60,
-    "gapY": 36
+    "gapY": 32,
+    "gapX": 64
   },
   "entities": [
     {
-      "id": "departments",
-      "label": "departments",
-      "tag": "identity",
-      "row": 0,
-      "col": 0,
-      "width": 240,
+      "id": "campaign_combos",
+      "label": "campaign_combos",
+      "tag": "beneficios",
+      "row": 3,
+      "col": 2,
       "attributes": [
-        { "name": "id", "type": "varchar(36)", "key": "pk" },
-        { "name": "code", "type": "varchar(20)", "key": "uk" },
-        { "name": "name", "type": "varchar(100)" },
-        { "name": "is_active", "type": "boolean" },
-        { "name": "created_at", "type": "timestamptz" }
+        {
+          "name": "campaign_id",
+          "type": "TEXT",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "delivery_campaigns.id"
+        },
+        {
+          "name": "combo_id",
+          "type": "TEXT",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "combos.id"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "distribution_point_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "distribution_points.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 375
+        }
       ]
     },
     {
-      "id": "workers",
-      "label": "workers",
-      "tag": "identity",
-      "row": 1,
-      "col": 0,
-      "width": 240,
+      "id": "campaign_roster_members",
+      "label": "campaign_roster_members",
+      "tag": "beneficios",
+      "row": 5,
+      "col": 2,
       "attributes": [
-        { "name": "id", "type": "varchar(36)", "key": "pk" },
-        { "name": "document_id", "type": "varchar(20)", "key": "uk" },
-        { "name": "full_name", "type": "varchar(120)" },
-        { "name": "email", "type": "varchar(120)" },
-        { "name": "department_id", "type": "varchar(36)", "key": "fk", "references": "departments.id" },
-        { "name": "role", "type": "varchar(20)" },
-        { "name": "worker_type", "type": "varchar(30)" },
-        { "name": "status", "type": "varchar(20)" }
+        {
+          "name": "roster_id",
+          "type": "TEXT",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "campaign_rosters.id"
+        },
+        {
+          "name": "worker_id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "document_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "full_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "department_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "department_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "worker_type",
+          "type": "TEXT"
+        },
+        {
+          "name": "shift",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "migrations/004_add_campaign_rosters.sql",
+          "line": 20
+        }
       ]
     },
     {
-      "id": "passkey_credentials",
-      "label": "passkey_credentials",
-      "tag": "identity",
-      "row": 2,
-      "col": 0,
-      "width": 240,
+      "id": "campaign_rosters",
+      "label": "campaign_rosters",
+      "tag": "beneficios",
+      "row": 4,
+      "col": 2,
       "attributes": [
-        { "name": "id", "type": "varchar(36)", "key": "pk" },
-        { "name": "worker_id", "type": "varchar(36)", "key": "fk", "references": "workers.id" },
-        { "name": "credential_id", "type": "varchar(255)", "key": "uk" },
-        { "name": "public_key_pem", "type": "text" },
-        { "name": "sign_count", "type": "integer" },
-        { "name": "status", "type": "varchar(20)" },
-        { "name": "created_at", "type": "timestamptz" }
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "campaign_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "delivery_campaigns.id"
+        },
+        {
+          "name": "version",
+          "type": "INTEGER"
+        },
+        {
+          "name": "source",
+          "type": "TEXT"
+        },
+        {
+          "name": "source_file",
+          "type": "TEXT"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "total_beneficiaries",
+          "type": "INTEGER"
+        },
+        {
+          "name": "loaded_by",
+          "type": "TEXT"
+        },
+        {
+          "name": "loaded_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "notes",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "migrations/004_add_campaign_rosters.sql",
+          "line": 4
+        }
       ]
     },
-
     {
       "id": "combos",
       "label": "combos",
-      "tag": "benefits",
+      "tag": "beneficios",
       "row": 0,
-      "col": 1,
-      "width": 240,
+      "col": 2,
       "attributes": [
-        { "name": "id", "type": "varchar(36)", "key": "pk" },
-        { "name": "code", "type": "varchar(20)", "key": "uk" },
-        { "name": "name", "type": "varchar(100)" },
-        { "name": "combo_type", "type": "varchar(30)" },
-        { "name": "weight_kg", "type": "numeric(6,2)" },
-        { "name": "is_active", "type": "boolean" }
-      ]
-    },
-    {
-      "id": "campaigns",
-      "label": "campaigns",
-      "tag": "benefits",
-      "row": 1,
-      "col": 1,
-      "width": 240,
-      "attributes": [
-        { "name": "id", "type": "varchar(36)", "key": "pk" },
-        { "name": "name", "type": "varchar(100)" },
-        { "name": "distribution_date", "type": "date" },
-        { "name": "status", "type": "varchar(20)" },
-        { "name": "total_quota", "type": "integer" },
-        { "name": "created_at", "type": "timestamptz" }
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "TEXT"
+        },
+        {
+          "name": "description",
+          "type": "TEXT"
+        },
+        {
+          "name": "category",
+          "type": "TEXT"
+        },
+        {
+          "name": "calories",
+          "type": "INTEGER"
+        },
+        {
+          "name": "dietary_info",
+          "type": "TEXT"
+        },
+        {
+          "name": "is_active",
+          "type": "INTEGER"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "items_detail",
+          "type": "TEXT"
+        },
+        {
+          "name": "icon",
+          "type": "TEXT"
+        },
+        {
+          "name": "mesa_number",
+          "type": "INTEGER"
+        },
+        {
+          "name": "mesa_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "conservation",
+          "type": "TEXT"
+        },
+        {
+          "name": "target_qty",
+          "type": "TEXT"
+        },
+        {
+          "name": "weight_kg",
+          "type": "REAL"
+        },
+        {
+          "name": "stock",
+          "type": "INTEGER"
+        },
+        {
+          "name": "campaign_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "delivery_campaigns.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 265
+        }
       ]
     },
     {
       "id": "daily_entitlements",
       "label": "daily_entitlements",
-      "tag": "benefits",
-      "row": 2,
-      "col": 1,
-      "width": 240,
+      "tag": "beneficios",
+      "row": 6,
+      "col": 2,
       "attributes": [
-        { "name": "id", "type": "varchar(36)", "key": "pk" },
-        { "name": "worker_id", "type": "varchar(36)", "key": "fk", "references": "workers.id" },
-        { "name": "campaign_id", "type": "varchar(36)", "key": "fk", "references": "campaigns.id" },
-        { "name": "assigned_combos", "type": "integer" },
-        { "name": "quota_status", "type": "varchar(20)" },
-        { "name": "valid_until", "type": "timestamptz" }
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "worker_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "combo_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "valid_date",
+          "type": "TEXT"
+        },
+        {
+          "name": "shift",
+          "type": "TEXT"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "campaign_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "batch_order_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "department_batch_orders.id"
+        },
+        {
+          "name": "distribution_point_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "distribution_points.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 287
+        }
       ]
     },
-
     {
       "id": "deliveries",
       "label": "deliveries",
-      "tag": "audit",
-      "row": 0,
+      "tag": "beneficios",
+      "row": 7,
       "col": 2,
-      "width": 260,
       "attributes": [
-        { "name": "id", "type": "varchar(36)", "key": "pk" },
-        { "name": "worker_id", "type": "varchar(36)", "key": "fk", "references": "workers.id" },
-        { "name": "combo_id", "type": "varchar(36)", "key": "fk", "references": "combos.id" },
-        { "name": "campaign_id", "type": "varchar(36)", "key": "fk", "references": "campaigns.id" },
-        { "name": "verification_method", "type": "varchar(30)" },
-        { "name": "crypto_signature", "type": "text" },
-        { "name": "synced_supabase", "type": "boolean" },
-        { "name": "delivered_at", "type": "timestamptz" }
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "entitlement_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "daily_entitlements.id"
+        },
+        {
+          "name": "worker_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "distribution_point_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "distribution_points.id"
+        },
+        {
+          "name": "delivered_by_user_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "verification_method",
+          "type": "TEXT"
+        },
+        {
+          "name": "signature_proof",
+          "type": "TEXT"
+        },
+        {
+          "name": "challenge_nonce",
+          "type": "TEXT"
+        },
+        {
+          "name": "supervisor_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "override_reason",
+          "type": "TEXT"
+        },
+        {
+          "name": "is_offline_sync",
+          "type": "INTEGER"
+        },
+        {
+          "name": "delivered_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "synced_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "campaign_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "delivery_campaigns.id"
+        },
+        {
+          "name": "batch_order_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "department_batch_orders.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 301
+        }
+      ]
+    },
+    {
+      "id": "delivery_campaigns",
+      "label": "delivery_campaigns",
+      "tag": "beneficios",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "TEXT"
+        },
+        {
+          "name": "description",
+          "type": "TEXT"
+        },
+        {
+          "name": "start_date",
+          "type": "TEXT"
+        },
+        {
+          "name": "end_date",
+          "type": "TEXT"
+        },
+        {
+          "name": "combo_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "combos.id"
+        },
+        {
+          "name": "target_group",
+          "type": "TEXT"
+        },
+        {
+          "name": "distribution_point_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "distribution_points.id"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "notification_sent",
+          "type": "INTEGER"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 360
+        }
+      ]
+    },
+    {
+      "id": "department_batch_orders",
+      "label": "department_batch_orders",
+      "tag": "operacion",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "order_number",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "department_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "departments.id"
+        },
+        {
+          "name": "combo_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "combos.id"
+        },
+        {
+          "name": "total_beneficiaries",
+          "type": "INTEGER"
+        },
+        {
+          "name": "total_combos",
+          "type": "INTEGER"
+        },
+        {
+          "name": "total_weight_kg",
+          "type": "REAL"
+        },
+        {
+          "name": "delegate_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "delegate_document_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "delegate_phone",
+          "type": "TEXT"
+        },
+        {
+          "name": "delegate_claim_token",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "requested_by",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "requested_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "reviewed_by",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "reviewed_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "review_notes",
+          "type": "TEXT"
+        },
+        {
+          "name": "dispatched_by",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "dispatched_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "digital_acta_hash",
+          "type": "TEXT"
+        },
+        {
+          "name": "digital_acta_data",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 436
+        }
+      ]
+    },
+    {
+      "id": "departments",
+      "label": "departments",
+      "tag": "identidad",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "code",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "name",
+          "type": "TEXT"
+        },
+        {
+          "name": "cost_center",
+          "type": "TEXT"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 177
+        }
+      ]
+    },
+    {
+      "id": "device_locks",
+      "label": "device_locks",
+      "tag": "seguridad",
+      "row": 6,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "device_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "worker_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "valid_date",
+          "type": "TEXT"
+        },
+        {
+          "name": "claim_key",
+          "type": "TEXT"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "completed_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "released_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "released_by",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "release_reason",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 418
+        }
+      ]
+    },
+    {
+      "id": "distribution_points",
+      "label": "distribution_points",
+      "tag": "beneficios",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "TEXT"
+        },
+        {
+          "name": "location_code",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "address",
+          "type": "TEXT"
+        },
+        {
+          "name": "is_active",
+          "type": "INTEGER"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 277
+        }
+      ]
+    },
+    {
+      "id": "fingerprint_templates",
+      "label": "fingerprint_templates",
+      "tag": "seguridad",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "worker_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "template_base64",
+          "type": "TEXT"
+        },
+        {
+          "name": "finger_index",
+          "type": "INTEGER"
+        },
+        {
+          "name": "quality_score",
+          "type": "INTEGER"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "enrolled_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "last_used_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 241
+        }
       ]
     },
     {
       "id": "idempotency_keys",
       "label": "idempotency_keys",
-      "tag": "audit",
-      "row": 1,
-      "col": 2,
-      "width": 250,
+      "tag": "seguridad",
+      "row": 9,
+      "col": 1,
       "attributes": [
-        { "name": "id", "type": "varchar(36)", "key": "pk" },
-        { "name": "key", "type": "varchar(64)", "key": "uk" },
-        { "name": "request_path", "type": "varchar(100)" },
-        { "name": "response_code", "type": "integer" },
-        { "name": "response_body", "type": "json" },
-        { "name": "expires_at", "type": "timestamptz" },
-        { "name": "created_at", "type": "timestamptz" }
+        {
+          "name": "key",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "endpoint",
+          "type": "TEXT"
+        },
+        {
+          "name": "status_code",
+          "type": "INTEGER"
+        },
+        {
+          "name": "response_headers",
+          "type": "TEXT"
+        },
+        {
+          "name": "response_body",
+          "type": "TEXT"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "migrations/003_add_idempotency_keys.sql",
+          "line": 4
+        }
       ]
     },
     {
-      "id": "audit_logs",
-      "label": "audit_logs",
-      "tag": "audit",
-      "row": 2,
-      "col": 2,
-      "width": 250,
+      "id": "login_security_tracker",
+      "label": "login_security_tracker",
+      "tag": "seguridad",
+      "row": 5,
+      "col": 1,
       "attributes": [
-        { "name": "id", "type": "varchar(36)", "key": "pk" },
-        { "name": "actor_id", "type": "varchar(36)" },
-        { "name": "action", "type": "varchar(50)" },
-        { "name": "resource_type", "type": "varchar(50)" },
-        { "name": "ip_address", "type": "varchar(45)" },
-        { "name": "timestamp", "type": "timestamptz" }
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "identifier",
+          "type": "TEXT"
+        },
+        {
+          "name": "ip_address",
+          "type": "TEXT"
+        },
+        {
+          "name": "failed_attempts",
+          "type": "INTEGER"
+        },
+        {
+          "name": "first_failed_at",
+          "type": "INTEGER"
+        },
+        {
+          "name": "last_failed_at",
+          "type": "INTEGER"
+        },
+        {
+          "name": "locked_until",
+          "type": "INTEGER"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 516
+        }
+      ]
+    },
+    {
+      "id": "ministerial_actas",
+      "label": "ministerial_actas",
+      "tag": "operacion",
+      "row": 1,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "acta_number",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "acta_type",
+          "type": "TEXT"
+        },
+        {
+          "name": "title",
+          "type": "TEXT"
+        },
+        {
+          "name": "institution",
+          "type": "TEXT"
+        },
+        {
+          "name": "campaign_date",
+          "type": "TEXT"
+        },
+        {
+          "name": "census_cutoff_date",
+          "type": "TEXT"
+        },
+        {
+          "name": "total_workers_census",
+          "type": "INTEGER"
+        },
+        {
+          "name": "total_formalized",
+          "type": "INTEGER"
+        },
+        {
+          "name": "total_rezagados",
+          "type": "INTEGER"
+        },
+        {
+          "name": "formalization_pct",
+          "type": "REAL"
+        },
+        {
+          "name": "total_combos_assigned",
+          "type": "INTEGER"
+        },
+        {
+          "name": "total_gross_weight_tons",
+          "type": "REAL"
+        },
+        {
+          "name": "passkey_adoption_pct",
+          "type": "REAL"
+        },
+        {
+          "name": "security_incidents_blocked",
+          "type": "INTEGER"
+        },
+        {
+          "name": "digital_acta_hash",
+          "type": "TEXT"
+        },
+        {
+          "name": "digital_acta_data",
+          "type": "TEXT"
+        },
+        {
+          "name": "generated_by",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "generated_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "signatories",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 464
+        }
+      ]
+    },
+    {
+      "id": "nfc_cards",
+      "label": "nfc_cards",
+      "tag": "seguridad",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "worker_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "card_uid",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "issued_by",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "issued_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "revoked_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 254
+        }
+      ]
+    },
+    {
+      "id": "operadores_puesto_autorizados",
+      "label": "operadores_puesto_autorizados",
+      "tag": "identidad",
+      "row": 2,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "document_id",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "full_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "mesa",
+          "type": "TEXT"
+        },
+        {
+          "name": "role",
+          "type": "TEXT"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 206
+        }
+      ]
+    },
+    {
+      "id": "outbox_events",
+      "label": "outbox_events",
+      "tag": "infraestructura",
+      "row": 0,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "event_type",
+          "type": "TEXT"
+        },
+        {
+          "name": "aggregate_type",
+          "type": "TEXT"
+        },
+        {
+          "name": "aggregate_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "payload",
+          "type": "TEXT"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "retry_count",
+          "type": "INTEGER"
+        },
+        {
+          "name": "last_error",
+          "type": "TEXT"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "processed_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/services/outbox.service.js",
+          "line": 11
+        }
+      ]
+    },
+    {
+      "id": "passkey_credentials",
+      "label": "passkey_credentials",
+      "tag": "seguridad",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "worker_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "credential_id",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "public_key",
+          "type": "TEXT"
+        },
+        {
+          "name": "sign_count",
+          "type": "INTEGER"
+        },
+        {
+          "name": "device_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "aaguid",
+          "type": "TEXT"
+        },
+        {
+          "name": "enrolled_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "last_used_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 227
+        }
+      ]
+    },
+    {
+      "id": "payroll_sync_logs",
+      "label": "payroll_sync_logs",
+      "tag": "operacion",
+      "row": 3,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "batch_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "source",
+          "type": "TEXT"
+        },
+        {
+          "name": "records_processed",
+          "type": "INTEGER"
+        },
+        {
+          "name": "records_failed",
+          "type": "INTEGER"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "details",
+          "type": "TEXT"
+        },
+        {
+          "name": "executed_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 324
+        }
+      ]
+    },
+    {
+      "id": "push_subscriptions",
+      "label": "push_subscriptions",
+      "tag": "seguridad",
+      "row": 8,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "worker_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "endpoint",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "p256dh",
+          "type": "TEXT"
+        },
+        {
+          "name": "auth",
+          "type": "TEXT"
+        },
+        {
+          "name": "user_agent",
+          "type": "TEXT"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "updated_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 396
+        }
+      ]
+    },
+    {
+      "id": "revoked_tokens",
+      "label": "revoked_tokens",
+      "tag": "seguridad",
+      "row": 7,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "jti",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "revoked_at",
+          "type": "INTEGER"
+        },
+        {
+          "name": "expires_at",
+          "type": "INTEGER"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 410
+        }
+      ]
+    },
+    {
+      "id": "schema_migrations",
+      "label": "schema_migrations",
+      "tag": "infraestructura",
+      "row": 2,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "version",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "TEXT"
+        },
+        {
+          "name": "checksum",
+          "type": "TEXT"
+        },
+        {
+          "name": "applied_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/migrator.js",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "id": "system_activity_logs",
+      "label": "system_activity_logs",
+      "tag": "infraestructura",
+      "row": 1,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "timestamp",
+          "type": "TEXT"
+        },
+        {
+          "name": "level",
+          "type": "TEXT"
+        },
+        {
+          "name": "source",
+          "type": "TEXT"
+        },
+        {
+          "name": "action",
+          "type": "TEXT"
+        },
+        {
+          "name": "method",
+          "type": "TEXT"
+        },
+        {
+          "name": "endpoint",
+          "type": "TEXT"
+        },
+        {
+          "name": "status_code",
+          "type": "INTEGER"
+        },
+        {
+          "name": "duration_ms",
+          "type": "INTEGER"
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "user_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "ip_address",
+          "type": "TEXT"
+        },
+        {
+          "name": "request_payload",
+          "type": "TEXT"
+        },
+        {
+          "name": "response_payload",
+          "type": "TEXT"
+        },
+        {
+          "name": "error_message",
+          "type": "TEXT"
+        },
+        {
+          "name": "created_at",
+          "type": "DATETIME"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/services/logger.service.js",
+          "line": 26
+        }
+      ]
+    },
+    {
+      "id": "system_notifications",
+      "label": "system_notifications",
+      "tag": "operacion",
+      "row": 2,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "campaign_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "delivery_campaigns.id"
+        },
+        {
+          "name": "title",
+          "type": "TEXT"
+        },
+        {
+          "name": "message",
+          "type": "TEXT"
+        },
+        {
+          "name": "target_group",
+          "type": "TEXT"
+        },
+        {
+          "name": "notification_type",
+          "type": "TEXT"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 385
+        }
+      ]
+    },
+    {
+      "id": "tenant_settings",
+      "label": "tenant_settings",
+      "tag": "operacion",
+      "row": 4,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "entity_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "entity_short_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "slogan",
+          "type": "TEXT"
+        },
+        {
+          "name": "logo_url",
+          "type": "TEXT"
+        },
+        {
+          "name": "primary_color",
+          "type": "TEXT"
+        },
+        {
+          "name": "secondary_color",
+          "type": "TEXT"
+        },
+        {
+          "name": "updated_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "is_initialized",
+          "type": "INTEGER"
+        },
+        {
+          "name": "is_demo_mode",
+          "type": "INTEGER"
+        },
+        {
+          "name": "supervisor_qr_mode",
+          "type": "INTEGER"
+        },
+        {
+          "name": "is_census_locked",
+          "type": "INTEGER"
+        },
+        {
+          "name": "census_cutoff_date",
+          "type": "TEXT"
+        },
+        {
+          "name": "census_locked_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "census_locked_by",
+          "type": "TEXT"
+        },
+        {
+          "name": "census_lock_reason",
+          "type": "TEXT"
+        },
+        {
+          "name": "dispatch_mode",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 345
+        }
+      ]
+    },
+    {
+      "id": "user_device_sessions",
+      "label": "user_device_sessions",
+      "tag": "seguridad",
+      "row": 4,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "worker_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "device_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "device_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "ip_address",
+          "type": "TEXT"
+        },
+        {
+          "name": "user_agent",
+          "type": "TEXT"
+        },
+        {
+          "name": "is_active",
+          "type": "INTEGER"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "last_active_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "expires_at",
+          "type": "INTEGER"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 500
+        }
+      ]
+    },
+    {
+      "id": "user_mfa",
+      "label": "user_mfa",
+      "tag": "seguridad",
+      "row": 3,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "worker_id",
+          "type": "TEXT",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "workers.id"
+        },
+        {
+          "name": "mfa_enabled",
+          "type": "INTEGER"
+        },
+        {
+          "name": "totp_secret",
+          "type": "TEXT"
+        },
+        {
+          "name": "backup_codes",
+          "type": "TEXT"
+        },
+        {
+          "name": "enrolled_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "last_used_at",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 490
+        }
+      ]
+    },
+    {
+      "id": "workers",
+      "label": "workers",
+      "tag": "identidad",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "document_id",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "full_name",
+          "type": "TEXT"
+        },
+        {
+          "name": "email",
+          "type": "TEXT",
+          "key": "uk"
+        },
+        {
+          "name": "department_id",
+          "type": "TEXT",
+          "key": "fk",
+          "references": "departments.id"
+        },
+        {
+          "name": "shift",
+          "type": "TEXT"
+        },
+        {
+          "name": "status",
+          "type": "TEXT"
+        },
+        {
+          "name": "worker_type",
+          "type": "TEXT"
+        },
+        {
+          "name": "role",
+          "type": "TEXT"
+        },
+        {
+          "name": "has_smartphone",
+          "type": "INTEGER"
+        },
+        {
+          "name": "contingency_reason",
+          "type": "TEXT"
+        },
+        {
+          "name": "phone_number",
+          "type": "TEXT"
+        },
+        {
+          "name": "avatar_url",
+          "type": "TEXT"
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "updated_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "job_title",
+          "type": "TEXT"
+        },
+        {
+          "name": "hire_date",
+          "type": "TEXT"
+        },
+        {
+          "name": "enrollment_status",
+          "type": "TEXT"
+        },
+        {
+          "name": "password_hash",
+          "type": "TEXT"
+        },
+        {
+          "name": "bound_device_id",
+          "type": "TEXT"
+        },
+        {
+          "name": "enrolled_at",
+          "type": "TEXT"
+        },
+        {
+          "name": "admin_pin_hash",
+          "type": "TEXT"
+        },
+        {
+          "name": "ente",
+          "type": "TEXT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 186
+        }
       ]
     }
   ],
   "relationships": [
     {
-      "id": "rel_worker_dept",
-      "from": "workers",
-      "to": "departments",
-      "label": "pertenece a",
-      "fromCardinality": "many",
-      "toCardinality": "one"
-    },
-    {
-      "id": "rel_passkey_worker",
-      "from": "passkey_credentials",
-      "to": "workers",
-      "label": "autentica a",
+      "id": "campaign_combos_distribution_point_id_distribution_points",
+      "from": "campaign_combos",
+      "to": "distribution_points",
       "fromCardinality": "many",
       "toCardinality": "one",
-      "fromOptional": true
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
     },
     {
-      "id": "rel_entitlement_worker",
-      "from": "daily_entitlements",
-      "to": "workers",
-      "label": "asignado a",
-      "fromCardinality": "many",
-      "toCardinality": "one"
-    },
-    {
-      "id": "rel_entitlement_campaign",
-      "from": "daily_entitlements",
-      "to": "campaigns",
-      "label": "pertenece a",
-      "fromCardinality": "many",
-      "toCardinality": "one"
-    },
-    {
-      "id": "rel_delivery_worker",
-      "from": "deliveries",
-      "to": "workers",
-      "label": "recibe",
-      "fromCardinality": "many",
-      "toCardinality": "one"
-    },
-    {
-      "id": "rel_delivery_combo",
-      "from": "deliveries",
+      "id": "campaign_combos_combo_id_combos",
+      "from": "campaign_combos",
       "to": "combos",
-      "label": "despacha",
       "fromCardinality": "many",
-      "toCardinality": "one"
+      "toCardinality": "one",
+      "identifying": true
     },
     {
-      "id": "rel_delivery_campaign",
-      "from": "deliveries",
-      "to": "campaigns",
-      "label": "en marco de",
+      "id": "campaign_combos_campaign_id_delivery_campaigns",
+      "from": "campaign_combos",
+      "to": "delivery_campaigns",
       "fromCardinality": "many",
-      "toCardinality": "one"
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "campaign_roster_members_roster_id_campaign_rosters",
+      "from": "campaign_roster_members",
+      "to": "campaign_rosters",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "campaign_rosters_campaign_id_delivery_campaigns",
+      "from": "campaign_rosters",
+      "to": "delivery_campaigns",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "combos_campaign_id_delivery_campaigns",
+      "from": "combos",
+      "to": "delivery_campaigns",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "daily_entitlements_distribution_point_id_distribution_points",
+      "from": "daily_entitlements",
+      "to": "distribution_points",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "daily_entitlements_batch_order_id_department_batch_orders",
+      "from": "daily_entitlements",
+      "to": "department_batch_orders",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "deliveries_batch_order_id_department_batch_orders",
+      "from": "deliveries",
+      "to": "department_batch_orders",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "deliveries_campaign_id_delivery_campaigns",
+      "from": "deliveries",
+      "to": "delivery_campaigns",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "deliveries_supervisor_id_workers",
+      "from": "deliveries",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "deliveries_delivered_by_user_id_workers",
+      "from": "deliveries",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "deliveries_distribution_point_id_distribution_points",
+      "from": "deliveries",
+      "to": "distribution_points",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "deliveries_worker_id_workers",
+      "from": "deliveries",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "deliveries_entitlement_id_daily_entitlements",
+      "from": "deliveries",
+      "to": "daily_entitlements",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "delivery_campaigns_distribution_point_id_distribution_points",
+      "from": "delivery_campaigns",
+      "to": "distribution_points",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "delivery_campaigns_combo_id_combos",
+      "from": "delivery_campaigns",
+      "to": "combos",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "department_batch_orders_dispatched_by_workers",
+      "from": "department_batch_orders",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "department_batch_orders_reviewed_by_workers",
+      "from": "department_batch_orders",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "department_batch_orders_requested_by_workers",
+      "from": "department_batch_orders",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "department_batch_orders_combo_id_combos",
+      "from": "department_batch_orders",
+      "to": "combos",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "department_batch_orders_department_id_departments",
+      "from": "department_batch_orders",
+      "to": "departments",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "device_locks_released_by_workers",
+      "from": "device_locks",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "device_locks_worker_id_workers",
+      "from": "device_locks",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "fingerprint_templates_worker_id_workers",
+      "from": "fingerprint_templates",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "ministerial_actas_generated_by_workers",
+      "from": "ministerial_actas",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "nfc_cards_issued_by_workers",
+      "from": "nfc_cards",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "nfc_cards_worker_id_workers",
+      "from": "nfc_cards",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "passkey_credentials_worker_id_workers",
+      "from": "passkey_credentials",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "push_subscriptions_worker_id_workers",
+      "from": "push_subscriptions",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "system_notifications_campaign_id_delivery_campaigns",
+      "from": "system_notifications",
+      "to": "delivery_campaigns",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
+    },
+    {
+      "id": "user_device_sessions_worker_id_workers",
+      "from": "user_device_sessions",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "user_mfa_worker_id_workers",
+      "from": "user_mfa",
+      "to": "workers",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "workers_department_id_departments",
+      "from": "workers",
+      "to": "departments",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "fromOptional": true,
+      "variant": "dashed"
     }
   ],
   "cards": [
     {
-      "dot": "emerald",
-      "title": "Soberanía de Datos e Integridad Referencial",
-      "items": [
-        "Claves foráneas estrictas con SQLite PRAGMA foreign_keys = ON y réplica remota en Supabase",
-        "Índice relacional compuesto idx_unique_daily_claim en deliveries impide doble despacho en la misma jornada",
-        "Relación 1:N opcional entre trabajadores y credenciales FIDO2 para enrolamiento progresivo de dispositivos"
-      ]
-    },
-    {
-      "dot": "rose",
-      "title": "Idempotencia y Prevención de Concurrencia",
-      "items": [
-        "Tabla idempotency_keys retiene tokens UUID de cada petición durante 24 horas",
-        "Reintentos automáticos de la PWA ante cortes de red reciben respuesta idéntica sin duplicar transacciones",
-        "Transacciones ACID WAL (Write-Ahead Logging) garantizan consistencia con latencia sub-milisegundo"
-      ]
-    },
-    {
       "dot": "cyan",
-      "title": "Auditoría y Trazabilidad Criptográfica",
+      "title": "Cobertura del esquema",
       "items": [
-        "Registro inmutable con crypto_signature para validar actas de despacho ante entes contralores",
-        "Bandera synced_supabase orquesta el estado de sincronización bidireccional tras trabajo offline",
-        "Tabla audit_logs rastrea cada inicio de sesión, cambio de nómina y consulta administrativa con IP y timestamp"
+        "29 tablas reales distribuidas en 5 dominios funcionales en columnas",
+        "Cada tabla lista todas sus columnas fisicas con tipo SQL y claves PK/FK/UK",
+        "Las relaciones se derivan de las llaves foraneas declaradas en SQLite"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Integridad y anti-fraude",
+      "items": [
+        "deliveries tiene indice unico idx_unique_daily_claim sobre worker_id y entitlement_id",
+        "daily_entitlements mantiene unicidad por worker_id, valid_date y combo_id",
+        "El trigger trg_mark_entitlement_claimed marca la asignacion como claimed al insertar la entrega"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Dominios y persistencia",
+      "items": [
+        "Identidad: departments, workers y operadores autorizados",
+        "Seguridad: credenciales, biometria, sesiones, candados y suscripciones push",
+        "Beneficios: catalogo, jornadas, padrones, entitlements y entregas",
+        "Operacion e infraestructura: lotes, actas, notificaciones, tenant, outbox, logs y migraciones"
       ]
     }
   ]
