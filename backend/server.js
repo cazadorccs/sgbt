@@ -13,10 +13,17 @@ const { idempotencyMiddleware } = require('./middleware/idempotency.middleware')
 const { securityHardening, cookieParserMiddleware, xssSanitizerMiddleware } = require('./middleware/security.middleware');
 const { authenticate } = require('./middleware/auth.middleware');
 const { getAllowedOrigins, isAllowedOrigin } = require('./services/origin_policy.service');
+const { INSTANCE_ID } = require('./services/instance.service');
 const apiRoutes = require('./routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// Identificador de instancia en todas las respuestas para diagnóstico de sincronización multi-nodo
+app.use((req, res, next) => {
+  res.setHeader('X-SGBT-Instance', INSTANCE_ID);
+  next();
+});
 
 // Soporte de formato estándar de errores RFC 7807
 app.use(rfc7807Middleware);

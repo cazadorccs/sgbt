@@ -2,8 +2,9 @@
 // Controlador para estado del sistema, diagnóstico, puesta a cero, backup y asistente de inicio
 
 const crypto = require('crypto');
-const { db, seedDatabase, secureEnclaveSimulator } = require('../db');
+const { db, DB_PATH, seedDatabase, secureEnclaveSimulator } = require('../db');
 const { testSupabaseConnection, isSupabaseConfigured } = require('../supabase');
+const { getInstanceInfo } = require('../services/instance.service');
 const { getOutboxStats } = require('../services/outbox.service');
 const loggerService = require('../services/logger.service');
 const { maskIdentifier } = require('../services/audit_redaction.service');
@@ -40,8 +41,12 @@ const getStatus = async (req, res) => {
       console.warn('[SYSTEM STATUS] Error consultando estado inicialización:', dbErr.message);
     }
 
+    const instanceInfo = getInstanceInfo(DB_PATH);
+
     res.json({
       status: 'online',
+      instance_id: instanceInfo.id,
+      instance: instanceInfo,
       database_engine: supabaseInfo.connected ? 'supabase_cloud' : 'sqlite_local',
       supabase_configured: isSupabaseConfigured(),
       supabase_details: supabaseInfo,
