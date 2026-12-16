@@ -3,6 +3,7 @@ const Database = require('better-sqlite3');
 const {
   findMissingForeignKeys,
   foreignKeyErrorPayload,
+  filterExistingIds,
   normalizeIds
 } = require('../backend/services/foreign_key_validation.service');
 
@@ -44,7 +45,13 @@ try {
   assert.match(payload.error, /campaign-missing/);
   assert.match(payload.error, /point-missing/);
 
-  console.log('✅ Foreign-key validation detects stale jornada/combo references.');
+  const filtered = filterExistingIds(db, 'combos', ['combo-known', 'combo-missing']);
+  assert.deepStrictEqual(filtered, {
+    existing: ['combo-known'],
+    missing: ['combo-missing']
+  });
+
+  console.log('✅ Foreign-key validation detects stale jornada/combo references and filters orphan roster IDs.');
 } finally {
   db.close();
 }

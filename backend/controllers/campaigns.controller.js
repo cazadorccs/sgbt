@@ -11,6 +11,7 @@ const rosterService = require('../services/roster.service');
 const {
   findMissingForeignKeys,
   foreignKeyErrorPayload,
+  filterExistingIds,
   normalizeIds,
   normalizeOptionalId
 } = require('../services/foreign_key_validation.service');
@@ -729,7 +730,11 @@ const updateCampaign = async (req, res) => {
         SELECT COUNT(*) as count FROM daily_entitlements WHERE campaign_id = ? AND status = 'claimed'
       `).get(id)?.count || 0;
 
-      // Beneficiarios: padrón aprobado de la jornada si existe; si no, directorio maestro
+      // Beneficiarios: padrón aprobado de la jornada si existe; si no, directorio maestro.
+      // El padrón puede venir hidratado desde Supabase con miembros que ya no existen
+      // en el directorio local de workers; insertar esos IDs en daily_entitlements
+      // provocaría "FOREIGN KEY constraint failed". Se omiten solo las referencias
+      // inexistentes para no bloquear la actualización del combo.
       const rosterMembers = rosterService.getActiveRosterMembers(db, id);
       let workerIds = [];
       if (rosterMembers.length > 0) {
@@ -740,6 +745,16 @@ const updateCampaign = async (req, res) => {
         else if (targetGroup === 'jubilado') workerQuery += " AND worker_type IN ('jubilado', 'pensionado')";
         else if (targetGroup === 'contratado') workerQuery += " AND worker_type = 'contratado'";
         workerIds = db.prepare(workerQuery).all().map(w => w.id);
+      }
+      if (workerIds.length > 0) {
+        const workerRefs = filterExistingIds(db, 'workers', workerIds);
+        if (workerRefs.missing.length > 0) {
+          console.warn(
+            `[CAMPAIGN UPDATE] ${workerRefs.missing.length} miembro(s) del padrón de la jornada ${id} no existen en workers y serán omitidos:`,
+            workerRefs.missing.slice(0, 10)
+          );
+        }
+        workerIds = workerRefs.existing;
       }
 
       // Combos finales de la jornada tras la actualización
@@ -851,6 +866,12 @@ const updateCampaign = async (req, res) => {
     res.json({ success: true, message: 'Jornada actualizada con éxito', campaign: updated });
   } catch (err) {
     console.error('[CAMPAIGN UPDATE ERROR]', err);
+    if (err && typeof err.message === 'string' && err.message.includes('FOREIGN KEY constraint failed')) {
+      return res.status(422).json({
+        error: 'No se pudo actualizar la jornada porque una referencia relacionada (padrón, combo o sede) no existe en la base local. Sincronice el padrón e intente nuevamente.',
+        code: 'FOREIGN_KEY_CONSTRAINT_FAILED'
+      });
+    }
     res.status(500).json({ error: err.message });
   }
 };

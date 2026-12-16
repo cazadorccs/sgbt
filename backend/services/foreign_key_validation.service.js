@@ -70,9 +70,35 @@ function foreignKeyErrorPayload(missing) {
   };
 }
 
+/**
+ * Separa una lista de IDs en existentes e inexistentes para una tabla dada.
+ * Consulta en bloques para respetar el límite de parámetros de SQLite.
+ */
+function filterExistingIds(db, table, values) {
+  const ids = normalizeIds(values);
+  if (ids.length === 0) return { existing: [], missing: [] };
+
+  const existingSet = new Set();
+  const chunkSize = 400;
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => '?').join(',');
+    const rows = db
+      .prepare(`SELECT id FROM ${table} WHERE id IN (${placeholders})`)
+      .all(...chunk);
+    for (const row of rows) existingSet.add(String(row.id));
+  }
+
+  return {
+    existing: ids.filter(id => existingSet.has(id)),
+    missing: ids.filter(id => !existingSet.has(id))
+  };
+}
+
 module.exports = {
   findMissingForeignKeys,
   foreignKeyErrorPayload,
+  filterExistingIds,
   normalizeIds,
   normalizeOptionalId
 };
