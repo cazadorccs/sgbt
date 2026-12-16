@@ -533,8 +533,43 @@ function findRootPayrollFiles() {
   return [{ name, path: p, size: fs.statSync(p).size }];
 }
 
-// Lee el archivo oficial del padrón raíz (por nombre o bd-dic.xlsx por defecto)
-function readRootPayrollFile(filename) {
+// Lee un archivo Excel subido desde el modal (Base64 / DataURL) sin escribirlo en disco
+function readUploadedPayrollFile(filename, fileBase64) {
+  if (!fileBase64 || typeof fileBase64 !== 'string') return null;
+  const cleanBase64 = fileBase64.trim().replace(/^data:[^;]+;base64,/i, '');
+  if (!cleanBase64) return { error: 'El archivo Excel seleccionado está vacío.' };
+
+  let buffer;
+  try {
+    buffer = Buffer.from(cleanBase64, 'base64');
+  } catch (e) {
+    return { error: 'No se pudo decodificar el archivo Excel seleccionado.' };
+  }
+  if (!buffer || buffer.length === 0) {
+    return { error: 'El archivo Excel seleccionado está vacío.' };
+  }
+  const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+  if (buffer.length > MAX_UPLOAD_BYTES) {
+    return { error: 'El archivo seleccionado supera el límite de 15MB.' };
+  }
+
+  const safeName = path.basename(String(filename || 'padron.xlsx'))
+    .replace(/[^\w.\- ()áéíóúÁÉÍÓÚñÑ]/g, '_') || 'padron.xlsx';
+  if (!/\.xlsx?$/i.test(safeName)) {
+    return { error: 'Debe seleccionar un archivo Excel (.xlsx o .xls).' };
+  }
+
+  return {
+    file: { name: safeName, size: buffer.length, path: null, uploaded: true },
+    buffer
+  };
+}
+
+// Lee el archivo oficial del padrón raíz o el archivo Excel seleccionado desde el modal
+function readRootPayrollFile(filename, fileBase64) {
+  const uploaded = readUploadedPayrollFile(filename, fileBase64);
+  if (uploaded) return uploaded;
+
   const officialName = getOfficialRootPayrollFileName();
   const files = findRootPayrollFiles();
   if (files.length === 0) {
@@ -552,11 +587,14 @@ function readRootPayrollFile(filename) {
 // Audita el archivo Excel raíz (detecta duplicados y conflictos) SIN modificar la base de datos
 const auditRootFileEndpoint = (req, res) => {
   try {
-    const { filename } = req.body || {};
-    const read = readRootPayrollFile(filename);
-    if (read.error) return res.status(404).json({ error: read.error });
+    const { filename, file_base64 } = req.body || {};
+    const read = readRootPayrollFile(filename, file_base64);
+    if (read.error) return res.status(400).json({ error: read.error });
 
     const workers = parseExcelToWorkers(read.buffer);
+    if (!workers || workers.length === 0) {
+      return res.status(400).json({ error: 'No se pudieron leer registros con cédula desde el archivo Excel seleccionado.' });
+    }
     const audit = auditDuplicateWorkers(workers);
     const hash = crypto.createHash('sha256').update(read.buffer).digest('hex');
 
@@ -582,11 +620,14 @@ const auditRootFileEndpoint = (req, res) => {
 // maestro y, si se indica una jornada, asigna el padrón aprobado y reconcilia las asignaciones pendientes.
 const importRootFileEndpoint = (req, res) => {
   try {
-    const { filename, duplicate_resolutions, campaign_id } = req.body || {};
-    const read = readRootPayrollFile(filename);
-    if (read.error) return res.status(404).json({ error: read.error });
+    const { filename, duplicate_resolutions, campaign_id, file_base64 } = req.body || {};
+    const read = readRootPayrollFile(filename, file_base64);
+    if (read.error) return res.status(400).json({ error: read.error });
 
     const workers = parseExcelToWorkers(read.buffer);
+    if (!workers || workers.length === 0) {
+      return res.status(400).json({ error: 'No se pudieron leer registros con cédula desde el archivo Excel seleccionado.' });
+    }
     const audit = auditDuplicateWorkers(workers, duplicate_resolutions || {});
 
     // Bloquear importación si hay duplicados sin resolución explícita

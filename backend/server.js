@@ -63,6 +63,8 @@ app.use(cors({
 // Límite de carga para rutas específicas que requieren envío de fotos o ingesta masiva (50MB)
 const largePayloadPaths = [
   '/api/v1/payroll/batch-import',
+  '/api/v1/payroll/root-file/audit',
+  '/api/v1/payroll/root-file/import',
   '/api/v1/admin/workers/batch',
   '/api/v1/auth/enroll'
 ];

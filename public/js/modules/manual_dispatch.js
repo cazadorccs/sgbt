@@ -678,6 +678,20 @@ window.ManualDispatch = (function() {
   let rootFileAuditData = null;
   let rootFileResolutions = {};
   let rootFilePreselectedCampaign = null;
+  let rootFileUpload = null;
+
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const commaIdx = result.indexOf(',');
+        resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+      };
+      reader.onerror = () => reject(reader.error || new Error('No se pudo leer el archivo seleccionado.'));
+      reader.readAsDataURL(file);
+    });
+  }
 
   function ensureRootFileModal() {
     let modal = document.getElementById('rootPayrollAuditModal');
@@ -692,31 +706,73 @@ window.ManualDispatch = (function() {
           <h4 style="margin: 0; font-size: 1.05rem; font-weight: 800; color: #0f172a;">📂 Auditoría del Padrón desde Excel</h4>
           <button id="rootPayrollAuditClose" class="modal-close-btn" style="border: none; background: transparent; font-size: 1.3rem; cursor: pointer; color: #64748b;">✕</button>
         </div>
+        <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; padding: 0.75rem 1.25rem; border-bottom: 1px solid #e2e8f0; background: #f8fafc;">
+          <input id="rootPayrollFileInput" type="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" style="display: none;" />
+          <button type="button" id="btnSelectRootPayrollFile" class="btn btn-outline" style="font-size: 0.78rem; font-weight: 700; padding: 0.35rem 0.7rem;">📂 Seleccionar archivo Excel...</button>
+          <span id="rootPayrollFileSelectedName" style="font-size: 0.74rem; color: #64748b;">Usando archivo raíz del servidor (bd-dic.xlsx)</span>
+        </div>
         <div id="rootPayrollAuditBody" style="padding: 1rem 1.25rem;"></div>
         <div id="rootPayrollAuditFooter" style="display: flex; justify-content: flex-end; gap: 0.5rem; padding: 1rem 1.25rem; border-top: 1px solid #e2e8f0;"></div>
       </div>`;
     document.body.appendChild(modal);
     modal.querySelector('#rootPayrollAuditClose').addEventListener('click', () => { modal.style.display = 'none'; });
     modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
+
+    const fileInput = modal.querySelector('#rootPayrollFileInput');
+    const selectFileBtn = modal.querySelector('#btnSelectRootPayrollFile');
+    if (selectFileBtn && fileInput) {
+      selectFileBtn.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', async () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        const campaignSelect = document.getElementById('rootPayrollCampaignSelect');
+        const currentCampaignId = campaignSelect ? campaignSelect.value : rootFilePreselectedCampaign;
+        await openRootFileAuditModal(currentCampaignId, file);
+        fileInput.value = '';
+      });
+    }
     return modal;
   }
 
-  async function openRootFileAuditModal(preselectedCampaignId) {
+  async function openRootFileAuditModal(preselectedCampaignId, selectedFile = null) {
     const modal = ensureRootFileModal();
     const body = modal.querySelector('#rootPayrollAuditBody');
     const footer = modal.querySelector('#rootPayrollAuditFooter');
+    const fileNameLabel = modal.querySelector('#rootPayrollFileSelectedName');
     modal.style.display = 'flex';
-    body.innerHTML = '<div style="text-align:center; color:#64748b; padding: 1.5rem;">⏳ Leyendo archivo raíz y auditando duplicados…</div>';
     footer.innerHTML = '';
     rootFileResolutions = {};
     rootFilePreselectedCampaign = preselectedCampaignId || null;
+    rootFileUpload = null;
+
+    if (selectedFile) {
+      body.innerHTML = `<div style="text-align:center; color:#64748b; padding: 1.5rem;">⏳ Leyendo "${escapeJornada(selectedFile.name)}" y auditando duplicados…</div>`;
+      try {
+        const base64 = await readFileAsBase64(selectedFile);
+        rootFileUpload = { name: selectedFile.name, size: selectedFile.size, base64 };
+      } catch (readErr) {
+        body.innerHTML = '<div style="color:#b91c1c; text-align:center; padding:1.5rem;">❌ ' + escapeJornada((readErr && readErr.message) || 'No se pudo leer el archivo seleccionado.') + '</div>';
+        return;
+      }
+    } else {
+      body.innerHTML = '<div style="text-align:center; color:#64748b; padding: 1.5rem;">⏳ Leyendo archivo raíz y auditando duplicados…</div>';
+    }
+
+    if (fileNameLabel) {
+      fileNameLabel.textContent = rootFileUpload
+        ? `Archivo seleccionado: ${rootFileUpload.name} (${Math.round((rootFileUpload.size || 0) / 1024)} KB)`
+        : 'Usando archivo raíz del servidor (bd-dic.xlsx)';
+    }
 
     try {
-      const data = await API.post('/api/v1/payroll/root-file/audit', {});
+      const payload = rootFileUpload
+        ? { filename: rootFileUpload.name, file_base64: rootFileUpload.base64 }
+        : {};
+      const data = await API.post('/api/v1/payroll/root-file/audit', payload, { timeout: 30000 });
       rootFileAuditData = data;
       renderRootFileAudit(data);
     } catch (err) {
-      body.innerHTML = '<div style="color:#b91c1c; text-align:center; padding:1.5rem;">❌ ' + escapeJornada((err && err.message) || 'Error auditando archivo raíz') + '</div>';
+      body.innerHTML = '<div style="color:#b91c1c; text-align:center; padding:1.5rem;">❌ ' + escapeJornada((err && err.message) || 'Error auditando archivo Excel') + '</div>';
     }
   }
 
@@ -831,11 +887,17 @@ window.ManualDispatch = (function() {
     try {
       const campaignSelect = document.getElementById('rootPayrollCampaignSelect');
       const campaignId = campaignSelect ? campaignSelect.value : null;
-      const data = await API.post('/api/v1/payroll/root-file/import', {
-        filename: rootFileAuditData && rootFileAuditData.file ? rootFileAuditData.file.name : undefined,
+      const importPayload = {
+        filename: rootFileUpload
+          ? rootFileUpload.name
+          : (rootFileAuditData && rootFileAuditData.file ? rootFileAuditData.file.name : undefined),
         duplicate_resolutions: rootFileResolutions,
         campaign_id: campaignId || null
-      });
+      };
+      if (rootFileUpload && rootFileUpload.base64) {
+        importPayload.file_base64 = rootFileUpload.base64;
+      }
+      const data = await API.post('/api/v1/payroll/root-file/import', importPayload, { timeout: 45000 });
       const rosterInfo = data.roster
         ? ` · Padrón asignado a la jornada (${data.roster.total_beneficiaries} beneficiarios)`
         : '';
