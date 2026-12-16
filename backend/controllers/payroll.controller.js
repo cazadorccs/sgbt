@@ -514,42 +514,37 @@ const auditDuplicatesEndpoint = (req, res) => {
 };
 
 // ============================================================================
-// AUTOMATIZACIÓN DE ARCHIVO RAÍZ: lectura de Excel institucional (bd-dic.xlsx / bd.xlsx)
+// AUTOMATIZACIÓN DE ARCHIVO RAÍZ: lectura del padrón oficial (bd-dic.xlsx)
 // ============================================================================
 
-// Lista los archivos Excel institucionales presentes en el directorio raíz del proyecto
-function findRootPayrollFiles() {
-  const root = path.resolve(process.cwd());
-  const preferred = ['bd-dic.xlsx', 'bd.xlsx'];
-  const found = [];
-  for (const name of preferred) {
-    const p = path.join(root, name);
-    if (fs.existsSync(p)) {
-      found.push({ name, path: p, size: fs.statSync(p).size });
-    }
-  }
-  // Fallback: cualquier .xlsx en la raíz
-  try {
-    for (const f of fs.readdirSync(root)) {
-      if (/\.xlsx$/i.test(f) && !found.some(x => x.name === f)) {
-        found.push({ name: f, path: path.join(root, f), size: fs.statSync(path.join(root, f)).size });
-      }
-    }
-  } catch (e) {}
-  return found;
+const OFFICIAL_ROOT_PAYROLL_FILE = 'bd-dic.xlsx';
+
+function getOfficialRootPayrollFileName() {
+  return String(process.env.ROOT_PAYROLL_FILE || OFFICIAL_ROOT_PAYROLL_FILE).trim() || OFFICIAL_ROOT_PAYROLL_FILE;
 }
 
-// Lee un archivo Excel raíz (por nombre o el primero disponible)
+// Lista únicamente el archivo oficial del padrón en el directorio raíz del proyecto.
+// No se hace fallback a bd.xlsx ni a otros Excel legados para evitar auditar/importar datos obsoletos.
+function findRootPayrollFiles() {
+  const root = path.resolve(process.cwd());
+  const name = getOfficialRootPayrollFileName();
+  const p = path.join(root, name);
+  if (!fs.existsSync(p)) return [];
+  return [{ name, path: p, size: fs.statSync(p).size }];
+}
+
+// Lee el archivo oficial del padrón raíz (por nombre o bd-dic.xlsx por defecto)
 function readRootPayrollFile(filename) {
+  const officialName = getOfficialRootPayrollFileName();
   const files = findRootPayrollFiles();
   if (files.length === 0) {
-    return { error: 'No se encontró ningún archivo Excel institucional (.xlsx) en el directorio raíz del proyecto.' };
+    return { error: `No se encontró el archivo oficial del padrón "${officialName}" en el directorio raíz del proyecto.` };
   }
   const target = filename
     ? files.find(f => f.name === filename || f.name.toLowerCase() === String(filename).toLowerCase())
     : files[0];
   if (!target) {
-    return { error: `El archivo "${filename}" no se encontró en el directorio raíz. Archivos disponibles: ${files.map(f => f.name).join(', ')}.` };
+    return { error: `El archivo "${filename}" no corresponde al padrón oficial. Archivo requerido: ${officialName}.` };
   }
   return { file: target, buffer: fs.readFileSync(target.path) };
 }

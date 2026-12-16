@@ -132,7 +132,7 @@ window.ManualDispatch = (function() {
       });
     }
 
-    // Botón para auditar el archivo Excel raíz (bd-dic.xlsx / bd.xlsx)
+    // Botón para auditar el archivo Excel raíz oficial (bd-dic.xlsx)
     const btnAuditRootFile = document.getElementById('btnAuditRootPayrollFile');
     if (btnAuditRootFile) {
       btnAuditRootFile.addEventListener('click', openRootFileAuditModal);
@@ -673,7 +673,7 @@ window.ManualDispatch = (function() {
     }
   }
 
-  // ---- Auditoría e importación del archivo Excel raíz (bd-dic.xlsx / bd.xlsx) ----
+  // ---- Auditoría e importación del archivo Excel raíz oficial (bd-dic.xlsx) ----
 
   let rootFileAuditData = null;
   let rootFileResolutions = {};
