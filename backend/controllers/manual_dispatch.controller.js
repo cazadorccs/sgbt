@@ -608,6 +608,7 @@ let lastSummaryCloudSyncMs = 0;
 const getTodayStatsAndRecent = async (req, res) => {
   const todayVzla = getTodayVzla();
   const today = todayVzla;
+  let cloudSyncWarning = null;
 
   try {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -672,13 +673,21 @@ const getTodayStatsAndRecent = async (req, res) => {
           });
           const remoteDeliveries = await Promise.race([queryPromise, timeoutPromise]);
           if (Array.isArray(remoteDeliveries)) {
-            const { syncRemoteDeliveries } = require('../services/delivery_hydration.service');
-            syncRemoteDeliveries(db, { ok: true, rows: remoteDeliveries });
+            const { hydrateRemoteDeliveries } = require('../services/delivery_hydration.service');
+            const hydration = await hydrateRemoteDeliveries(db, remoteDeliveries);
+            if (hydration && hydration.failed > 0) {
+              cloudSyncWarning = `${hydration.failed} entrega(s) remotas no pudieron importarse al resumen local.`;
+              console.warn('[SUMMARY CLOUD HYDRATION WARN]', hydration);
+            }
+            if (hydration && hydration.synced > 0) {
+              console.log(`[SUMMARY CLOUD HYDRATION] ${hydration.synced} entrega(s) importadas desde Supabase Cloud.`);
+            }
           }
         }
       }
     } catch (sbSyncErr) {
-      // Ignorar fallback silenciosamente
+      cloudSyncWarning = 'No se pudo consultar Supabase Cloud para actualizar las entregas.';
+      console.warn('[SUMMARY CLOUD SYNC WARN]', sbSyncErr && sbSyncErr.message ? sbSyncErr.message : sbSyncErr);
     }
 
     const totalWorkers = db.prepare("SELECT COUNT(*) as c FROM workers WHERE status = 'active' AND document_id NOT IN ('V-99995001', 'V-18456123', 'V-11123987', 'V-00000000', '00000000', '')").get().c;
@@ -801,6 +810,8 @@ const getTodayStatsAndRecent = async (req, res) => {
         combos_pending_today: totalPending,
         workers_attended_today: uniqueWorkersAttended || Math.floor(totalCombosDelivered / (activeCombosCount || 4))
       },
+      cloud_sync_ok: !cloudSyncWarning,
+      cloud_sync_warning: cloudSyncWarning,
       recent_deliveries: recentDeliveries
     });
   } catch (err) {

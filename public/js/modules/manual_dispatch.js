@@ -8,6 +8,7 @@ window.ManualDispatch = (function() {
   let departmentsCache = [];
   let cachedGroupedDeliveries = [];
   let summaryInFlight = null;
+  let summaryRetryTimer = null;
   let departmentsInFlight = null;
   let cachedJornadasList = [];
   let manageCombosState = {
@@ -244,6 +245,52 @@ window.ManualDispatch = (function() {
     return departmentsInFlight;
   }
 
+  function ensureManualDispatchStatusBanner() {
+    let banner = document.getElementById('manualDispatchSyncStatus');
+    if (banner) return banner;
+    const container = document.getElementById('subtab-manual-dispatch')
+      || document.getElementById('supervisorWorkspaceContainer')
+      || document.getElementById('jornadasSummaryList');
+    if (!container) return null;
+    banner = document.createElement('div');
+    banner.id = 'manualDispatchSyncStatus';
+    banner.className = 'alert-box alert-warning';
+    banner.style.cssText = 'display:none; margin-bottom:0.75rem; font-size:0.78rem; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap; text-align:left;';
+    banner.innerHTML = '<span id="manualDispatchSyncStatusText"></span><button type="button" id="btnManualDispatchSyncRetry" class="btn btn-outline" style="font-size:0.72rem; padding:0.25rem 0.6rem; flex-shrink:0;">🔄 Reintentar</button>';
+    if (container.firstChild) container.insertBefore(banner, container.firstChild);
+    else container.appendChild(banner);
+    const retryBtn = banner.querySelector('#btnManualDispatchSyncRetry');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        loadTodaySummary();
+        loadJornadasSummary();
+      });
+    }
+    return banner;
+  }
+
+  function setManualDispatchSyncBanner(message) {
+    const banner = ensureManualDispatchStatusBanner();
+    if (!banner) return;
+    if (!message) {
+      banner.style.display = 'none';
+      return;
+    }
+    const textEl = banner.querySelector('#manualDispatchSyncStatusText');
+    if (textEl) textEl.textContent = message;
+    banner.style.display = 'flex';
+  }
+
+  function scheduleSummaryRetry() {
+    if (summaryRetryTimer) return;
+    summaryRetryTimer = setTimeout(() => {
+      summaryRetryTimer = null;
+      if (document.visibilityState === 'visible') {
+        loadTodaySummary();
+      }
+    }, 3000);
+  }
+
   // Cargar resumen de hoy y despachos recientes (con protección anti-solapamiento)
   async function loadTodaySummary() {
     if (window.API && !window.API.hasToken()) return;
@@ -274,11 +321,25 @@ window.ManualDispatch = (function() {
 
           // Renderizar tabla de entregas recientes
           renderRecentDeliveries(data.recent_deliveries || []);
+
+          if (data.cloud_sync_warning) {
+            setManualDispatchSyncBanner('⚠️ Contadores pendientes de sincronizar: ' + data.cloud_sync_warning);
+            scheduleSummaryRetry();
+          } else {
+            if (summaryRetryTimer) {
+              clearTimeout(summaryRetryTimer);
+              summaryRetryTimer = null;
+            }
+            setManualDispatchSyncBanner(null);
+          }
         }
       } catch (err) {
         if (!err || !err.isTimeout) {
           console.warn('Error cargando resumen manual:', (err && err.message) || err);
         }
+        const msg = (err && err.message) ? err.message : 'Error de conexión con el servidor';
+        setManualDispatchSyncBanner('⚠️ No se pudieron actualizar los contadores: ' + msg);
+        scheduleSummaryRetry();
       } finally {
         summaryInFlight = null;
       }

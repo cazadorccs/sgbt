@@ -1523,10 +1523,11 @@ async function syncFromSupabase() {
       ascending: false
     });
     if (Array.isArray(remoteDeliveries)) {
-      const { syncRemoteDeliveries } = require('./services/delivery_hydration.service');
-      const syncResult = syncRemoteDeliveries(db, { ok: true, rows: remoteDeliveries });
+      const { hydrateRemoteDeliveries } = require('./services/delivery_hydration.service');
+      const syncResult = await hydrateRemoteDeliveries(db, remoteDeliveries);
+      const failedNote = syncResult.failed ? ` (${syncResult.failed} entrega(s) omitida(s) sin asignación local)` : '';
       console.log(
-        `[SUPABASE HYDRATION] ${syncResult.synced} entregas nuevas importadas; no se eliminan registros locales durante la hidratación.`
+        `[SUPABASE HYDRATION] ${syncResult.synced} entregas nuevas importadas${failedNote}; no se eliminan registros locales durante la hidratación.`
       );
     }
 
@@ -1663,6 +1664,7 @@ if (!rawDb) {
 
 module.exports = {
   db,
+  DB_PATH,
   readyPromise,
   cloudHydrationPromise,
   secureEnclaveSimulator,

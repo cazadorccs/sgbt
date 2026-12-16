@@ -1306,7 +1306,7 @@
             delivered_by_user_id: currentOperador ? currentOperador.id : null,
             note: 'Despacho aprobado desde Puesto de Supervisión Manual'
           })
-        }, 5000);
+        }, 15000);
 
         if (res.success) {
           mostrarAlerta('msgExito', res.message, 'success');

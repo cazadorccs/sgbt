@@ -1159,8 +1159,8 @@ const ensureDeliveriesHydrated = async () => {
         });
         const remoteDeliveries = await Promise.race([queryPromise, timeoutPromise]);
         if (Array.isArray(remoteDeliveries)) {
-          const { syncRemoteDeliveries } = require('../services/delivery_hydration.service');
-          syncRemoteDeliveries(db, { ok: true, rows: remoteDeliveries });
+          const { hydrateRemoteDeliveries } = require('../services/delivery_hydration.service');
+          await hydrateRemoteDeliveries(db, remoteDeliveries);
         }
       }
     }

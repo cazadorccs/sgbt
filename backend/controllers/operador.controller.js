@@ -24,6 +24,127 @@ function normalizeCedula(input) {
   };
 }
 
+function getActiveCampaign() {
+  return db.prepare(`
+    SELECT c.id, c.name, c.combo_id, c.start_date, c.end_date, c.distribution_point_id,
+           dp.name as point_name
+    FROM delivery_campaigns c
+    LEFT JOIN distribution_points dp ON dp.id = c.distribution_point_id
+    WHERE c.status = 'en_curso'
+    ORDER BY c.created_at DESC, c.id DESC
+    LIMIT 1
+  `).get();
+}
+
+function getCampaignComboIds(campaignId) {
+  if (!campaignId) return [];
+  const rows = db.prepare(`
+    SELECT cc.combo_id
+    FROM campaign_combos cc
+    JOIN combos cb ON cb.id = cc.combo_id
+    WHERE cc.campaign_id = ? AND cb.name NOT LIKE '__SYSTEM_%'
+    UNION
+    SELECT c.combo_id
+    FROM delivery_campaigns c
+    JOIN combos cb ON cb.id = c.combo_id
+    WHERE c.id = ? AND c.combo_id IS NOT NULL AND cb.name NOT LIKE '__SYSTEM_%'
+  `).all(campaignId, campaignId);
+  return [...new Set(rows.map(r => r.combo_id).filter(Boolean))];
+}
+
+function getCampaignComboPointMap(campaignId) {
+  const pointMap = new Map();
+  if (!campaignId) return pointMap;
+  const rows = db.prepare('SELECT combo_id, distribution_point_id FROM campaign_combos WHERE campaign_id = ?').all(campaignId);
+  for (const row of rows) {
+    if (row.combo_id && row.distribution_point_id) pointMap.set(row.combo_id, row.distribution_point_id);
+  }
+  return pointMap;
+}
+
+function resolveDistributionPointId(campaign, comboPointMap, comboId, entitlementPointId) {
+  const candidates = [
+    entitlementPointId,
+    comboPointMap && comboId ? comboPointMap.get(comboId) : null,
+    campaign ? campaign.distribution_point_id : null
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const exists = db.prepare('SELECT id FROM distribution_points WHERE id = ?').get(candidate);
+    if (exists) return candidate;
+  }
+  const fallback = db.prepare('SELECT id FROM distribution_points LIMIT 1').get();
+  return fallback ? fallback.id : '550e8400-e29b-41d4-a716-446655440000';
+}
+
+// Resuelve un operador a un worker local válido para las FK de deliveries (o null si no existe).
+function resolveOperatorWorkerId(...candidates) {
+  for (const rawCandidate of candidates) {
+    if (!rawCandidate) continue;
+    const candidate = String(rawCandidate).trim();
+    if (!candidate) continue;
+
+    const byWorkerId = db.prepare('SELECT id FROM workers WHERE id = ?').get(candidate);
+    if (byWorkerId) return byWorkerId.id;
+
+    const op = db.prepare(`
+      SELECT document_id FROM operadores_puesto_autorizados
+      WHERE id = ? OR document_id = ? OR REPLACE(document_id, 'V-', '') = ?
+      LIMIT 1
+    `).get(candidate, candidate, candidate);
+    if (op && op.document_id) {
+      const digits = String(op.document_id).replace(/[^0-9]/g, '');
+      const worker = db.prepare(`
+        SELECT id FROM workers
+        WHERE document_id = ?
+           OR REPLACE(REPLACE(document_id, 'V-', ''), 'E-', '') = ?
+        LIMIT 1
+      `).get(op.document_id, digits);
+      if (worker) return worker.id;
+    }
+  }
+  return null;
+}
+
+function getPendingEntitlementsForOperator(workerId, today) {
+  const activeCamp = getActiveCampaign();
+  const campaignId = activeCamp ? activeCamp.id : null;
+  let rows = [];
+
+  if (campaignId) {
+    rows = db.prepare(`
+      SELECT e.id, e.combo_id, e.valid_date, e.campaign_id, e.distribution_point_id, c.name as combo_name
+      FROM daily_entitlements e
+      JOIN combos c ON e.combo_id = c.id
+      WHERE e.worker_id = ? AND e.campaign_id = ?
+        AND e.status = 'pending'
+        AND c.name NOT LIKE '__SYSTEM_%'
+        AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.entitlement_id = e.id)
+      ORDER BY c.created_at ASC, c.id ASC
+    `).all(workerId, campaignId);
+  } else {
+    rows = db.prepare(`
+      SELECT e.id, e.combo_id, e.valid_date, e.campaign_id, e.distribution_point_id, c.name as combo_name
+      FROM daily_entitlements e
+      JOIN combos c ON e.combo_id = c.id
+      WHERE e.worker_id = ? AND e.valid_date = ?
+        AND e.status = 'pending'
+        AND c.is_active = 1
+        AND c.name NOT LIKE '__SYSTEM_%'
+        AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.entitlement_id = e.id)
+      ORDER BY c.created_at ASC, c.id ASC
+    `).all(workerId, today);
+  }
+
+  // Un solo derecho pendiente por combo
+  const seen = new Set();
+  return rows.filter(item => {
+    if (seen.has(item.combo_id)) return false;
+    seen.add(item.combo_id);
+    return true;
+  });
+}
+
 // 1. Login de operador por cédula (público, sin contraseña)
 const operadorLogin = (req, res) => {
   const { document_id } = req.body || {};
@@ -116,7 +237,7 @@ const operadorSearchWorker = (req, res) => {
       });
     }
 
-    // Asegurar asignaciones para hoy (para los 4 combos activos del catálogo o jornada)
+    // Asegurar asignaciones para la jornada activa (o para hoy si no hay jornada)
     try {
       const { ensureTodayEntitlementsForWorker } = require('./manual_dispatch.controller');
       if (typeof ensureTodayEntitlementsForWorker === 'function') {
@@ -126,64 +247,59 @@ const operadorSearchWorker = (req, res) => {
       console.warn('[OPERADOR] Aviso asegurando entitlements:', e.message);
     }
 
-    // Contar combos pendientes y entregados en la jornada activa
-    const activeCamp = db.prepare("SELECT id, start_date, end_date FROM delivery_campaigns WHERE status = 'en_curso' LIMIT 1").get();
+    const activeCamp = getActiveCampaign();
     const campId = activeCamp ? activeCamp.id : null;
-    const campStart = activeCamp ? activeCamp.start_date : today;
-    const campEnd = activeCamp ? (activeCamp.end_date || today) : today;
 
-    let deliveredInCamp = 0;
+    let pendingCount = 0;
+    let totalCount = 0;
+    let deliveredCount = 0;
+
     if (activeCamp) {
-      deliveredInCamp = db.prepare(`
-        SELECT COUNT(DISTINCT d.id) as cnt FROM deliveries d
-        WHERE d.worker_id = ? 
-          AND (d.campaign_id = ? OR (date(d.delivered_at, '-4 hours') >= date(?) AND date(d.delivered_at, '-4 hours') <= date(?)))
-      `).get(worker.id, campId, campStart, campEnd)?.cnt || 0;
+      pendingCount = db.prepare(`
+        SELECT COUNT(DISTINCT e.combo_id) as cnt FROM daily_entitlements e
+        JOIN combos c ON e.combo_id = c.id
+        WHERE e.worker_id = ? AND e.campaign_id = ?
+          AND e.status = 'pending' AND c.name NOT LIKE '__SYSTEM_%'
+      `).get(worker.id, campId)?.cnt || 0;
+
+      totalCount = db.prepare(`
+        SELECT COUNT(DISTINCT e.combo_id) as cnt FROM daily_entitlements e
+        JOIN combos c ON e.combo_id = c.id
+        WHERE e.worker_id = ? AND e.campaign_id = ?
+          AND e.status IN ('pending', 'claimed') AND c.name NOT LIKE '__SYSTEM_%'
+      `).get(worker.id, campId)?.cnt || 0;
+
+      deliveredCount = db.prepare(`
+        SELECT COUNT(DISTINCT e.combo_id) as cnt FROM daily_entitlements e
+        JOIN combos c ON e.combo_id = c.id
+        WHERE e.worker_id = ? AND e.campaign_id = ?
+          AND e.status = 'claimed' AND c.name NOT LIKE '__SYSTEM_%'
+      `).get(worker.id, campId)?.cnt || 0;
+    } else {
+      pendingCount = db.prepare(`
+        SELECT COUNT(DISTINCT e.combo_id) as cnt FROM daily_entitlements e
+        JOIN combos c ON e.combo_id = c.id
+        WHERE e.worker_id = ? AND e.valid_date = ?
+          AND e.status = 'pending' AND c.is_active = 1 AND c.name NOT LIKE '__SYSTEM_%'
+      `).get(worker.id, today)?.cnt || 0;
+
+      totalCount = db.prepare(`
+        SELECT COUNT(DISTINCT e.combo_id) as cnt FROM daily_entitlements e
+        JOIN combos c ON e.combo_id = c.id
+        WHERE e.worker_id = ? AND e.valid_date = ?
+          AND e.status IN ('pending', 'claimed') AND c.is_active = 1 AND c.name NOT LIKE '__SYSTEM_%'
+      `).get(worker.id, today)?.cnt || 0;
+
+      deliveredCount = db.prepare(`
+        SELECT COUNT(DISTINCT e.combo_id) as cnt FROM daily_entitlements e
+        JOIN combos c ON e.combo_id = c.id
+        WHERE e.worker_id = ? AND e.valid_date = ?
+          AND e.status = 'claimed' AND c.is_active = 1 AND c.name NOT LIKE '__SYSTEM_%'
+      `).get(worker.id, today)?.cnt || 0;
     }
 
-    let pendSql = `
-      SELECT COUNT(DISTINCT e.combo_id) as cnt FROM daily_entitlements e
-      JOIN combos c ON e.combo_id = c.id
-      WHERE e.worker_id = ? AND (e.valid_date = ? OR (e.campaign_id IS NOT NULL AND e.campaign_id = ?)) AND e.status = 'pending' AND c.is_active = 1 AND c.name NOT LIKE '__SYSTEM_%'
-    `;
-    const pendParams = [worker.id, today, campId];
-    if (activeCamp) {
-      pendSql += ` AND (e.campaign_id = ? OR e.combo_id IN (
-        SELECT combo_id FROM campaign_combos WHERE campaign_id = ?
-        UNION
-        SELECT combo_id FROM delivery_campaigns WHERE id = ? AND combo_id IS NOT NULL
-      ))`;
-      pendParams.push(activeCamp.id, activeCamp.id, activeCamp.id);
-    }
-    let pendingCount = db.prepare(pendSql).get(...pendParams)?.cnt || 0;
-
-    // Si ya retiró en esta jornada activa, no tiene combos pendientes
-    if (deliveredInCamp > 0) {
-      pendingCount = 0;
-    }
-
-    // Total asignados en la jornada
-    let totalSql = `
-      SELECT COUNT(DISTINCT e.combo_id) as cnt FROM daily_entitlements e
-      JOIN combos c ON e.combo_id = c.id
-      WHERE e.worker_id = ? AND (e.valid_date = ? OR (e.campaign_id IS NOT NULL AND e.campaign_id = ?)) AND c.is_active = 1 AND c.name NOT LIKE '__SYSTEM_%'
-    `;
-    const totalParams = [worker.id, today, campId];
-    if (activeCamp) {
-      totalSql += ` AND (e.campaign_id = ? OR e.combo_id IN (
-        SELECT combo_id FROM campaign_combos WHERE campaign_id = ?
-        UNION
-        SELECT combo_id FROM delivery_campaigns WHERE id = ? AND combo_id IS NOT NULL
-      ))`;
-      totalParams.push(activeCamp.id, activeCamp.id, activeCamp.id);
-    }
-    let totalCount = db.prepare(totalSql).get(...totalParams)?.cnt || 0;
-    if (deliveredInCamp > 0 && totalCount === 0) {
-      totalCount = deliveredInCamp;
-    }
-
-    // Ya entregados
-    const deliveredCount = deliveredInCamp > 0 ? deliveredInCamp : Math.max(0, totalCount - pendingCount);
+    if (deliveredCount > totalCount) totalCount = deliveredCount;
+    if (pendingCount > totalCount) totalCount = pendingCount;
 
     return res.json({
       found: true,
@@ -215,7 +331,12 @@ const operadorSearchWorker = (req, res) => {
 const operadorDeliver = async (req, res) => {
   const { worker_id, note, delivered_by_user_id } = req.body || {};
   const today = getTodayVzla();
-  const operatorUserId = (req.user && (req.user.id || req.user.sub)) || delivered_by_user_id || null;
+  const operatorUserId = resolveOperatorWorkerId(
+    req.user && req.user.id,
+    req.user && req.user.document_id,
+    delivered_by_user_id,
+    req.user && req.user.sub
+  );
 
   if (!worker_id) {
     return res.status(400).json({ error: 'worker_id es requerido' });
@@ -233,7 +354,7 @@ const operadorDeliver = async (req, res) => {
       return res.status(404).json({ error: 'Trabajador no encontrado' });
     }
 
-    // Asegurar derechos de hoy para todos los combos activos
+    // Asegurar derechos para la jornada activa (o para hoy si no hay jornada)
     try {
       const { ensureTodayEntitlementsForWorker } = require('./manual_dispatch.controller');
       if (typeof ensureTodayEntitlementsForWorker === 'function') {
@@ -241,49 +362,16 @@ const operadorDeliver = async (req, res) => {
       }
     } catch (e) {}
 
-    // Purgar duplicados si existieran para este trabajador y fecha
-    try {
-      db.prepare(`
-        DELETE FROM daily_entitlements 
-        WHERE id NOT IN (
-          SELECT MIN(id) 
-          FROM daily_entitlements 
-          WHERE worker_id = ? AND valid_date = ? 
-          GROUP BY combo_id
-        )
-        AND worker_id = ? AND valid_date = ?
-      `).run(worker.id, today, worker.id, today);
-    } catch (e) {}
-
-    // Obtener combos pendientes agrupando por combo_id (máx 1 por tipo, límite 4 combos)
-    const activeCamp = db.prepare("SELECT id FROM delivery_campaigns WHERE status = 'en_curso' LIMIT 1").get();
-    let pendSql = `
-      SELECT MIN(e.id) as id, e.combo_id, 'pending' as status, c.name as combo_name
-      FROM daily_entitlements e
-      JOIN combos c ON e.combo_id = c.id
-      WHERE e.worker_id = ? AND e.valid_date = ? AND e.status = 'pending' AND c.is_active = 1 AND c.name NOT LIKE '__SYSTEM_%'
-    `;
-    const pendParams = [worker.id, today];
-    if (activeCamp) {
-      pendSql += ` AND (e.campaign_id = ? OR e.combo_id IN (
-        SELECT combo_id FROM campaign_combos WHERE campaign_id = ?
-        UNION
-        SELECT combo_id FROM delivery_campaigns WHERE id = ? AND combo_id IS NOT NULL
-      ))`;
-      pendParams.push(activeCamp.id, activeCamp.id, activeCamp.id);
-    }
-    pendSql += ` GROUP BY e.combo_id ORDER BY c.created_at ASC, c.id ASC LIMIT 4`;
-    const strictlyPending = db.prepare(pendSql).all(...pendParams);
+    const activeCamp = getActiveCampaign();
+    const campaignId = activeCamp ? activeCamp.id : null;
+    const comboPointMap = getCampaignComboPointMap(campaignId);
+    const strictlyPending = getPendingEntitlementsForOperator(worker.id, today);
 
     if (strictlyPending.length === 0) {
       return res.status(400).json({
-        error: 'No hay combos pendientes para entregar hoy a este trabajador. Ya fueron despachados.'
+        error: 'No hay combos pendientes para entregar a este trabajador en la jornada activa. Ya fueron despachados.'
       });
     }
-
-    const distPoint = db.prepare("SELECT id FROM distribution_points LIMIT 1").get();
-    const distPointId = distPoint ? distPoint.id : '550e8400-e29b-41d4-a716-446655440000';
-    const campaignId = activeCamp ? activeCamp.id : null;
 
     const insertDelivery = db.prepare(`
       INSERT INTO deliveries (
@@ -292,36 +380,53 @@ const operadorDeliver = async (req, res) => {
         override_reason, is_offline_sync, delivered_at, campaign_id
       ) VALUES (?, ?, ?, ?, ?, 'manual_operador', ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, ?)
     `);
+    const markCampaignComboClaimed = db.prepare(`
+      UPDATE daily_entitlements
+      SET status = 'claimed'
+      WHERE worker_id = ? AND combo_id = ? AND (id = ? OR campaign_id = ?)
+    `);
+    const markSingleClaimed = db.prepare("UPDATE daily_entitlements SET status = 'claimed' WHERE id = ?");
 
     const deliveredItems = [];
     const tx = db.transaction(() => {
       for (const ent of strictlyPending) {
         const deliveryId = crypto.randomUUID();
         const nonce = crypto.randomBytes(8).toString('hex');
+        const sigProof = 'OPERADOR_DESPATCH_' + Date.now();
+        const overrideReason = note || 'Despacho por operador de puesto de supervisión';
+        const finalCampaignId = campaignId || ent.campaign_id || null;
+        const finalPointId = resolveDistributionPointId(activeCamp, comboPointMap, ent.combo_id, ent.distribution_point_id);
+
         insertDelivery.run(
           deliveryId,
           ent.id,
           worker.id,
-          distPointId,
+          finalPointId,
           operatorUserId,
-          'OPERADOR_DESPATCH_' + Date.now(),
+          sigProof,
           nonce,
           operatorUserId,
-          note || 'Despacho por operador de puesto de supervisión',
-          campaignId
+          overrideReason,
+          finalCampaignId
         );
-        // Marcar todas las filas de este combo para este funcionario hoy como claimed
-        db.prepare(`
-          UPDATE daily_entitlements 
-          SET status = 'claimed' 
-          WHERE worker_id = ? AND valid_date = ? AND combo_id = ?
-        `).run(worker.id, today, ent.combo_id);
+
+        if (campaignId) {
+          markCampaignComboClaimed.run(worker.id, ent.combo_id, ent.id, campaignId);
+        } else {
+          markSingleClaimed.run(ent.id);
+        }
 
         deliveredItems.push({
           delivery_id: deliveryId,
           entitlement_id: ent.id,
           combo_id: ent.combo_id,
-          combo_name: ent.combo_name
+          combo_name: ent.combo_name,
+          valid_date: ent.valid_date,
+          distribution_point_id: finalPointId,
+          campaign_id: finalCampaignId,
+          signature_proof: sigProof,
+          challenge_nonce: nonce,
+          override_reason: overrideReason
         });
       }
     });
@@ -341,18 +446,28 @@ const operadorDeliver = async (req, res) => {
       });
     } catch (e) {}
 
-    // Respaldo en Supabase Cloud
+    // Respaldo garantizado en Supabase Cloud (otras instancias/laptops lo hidratarán desde aquí)
+    let cloudPersisted = false;
     try {
       const { persistDeliveries } = require('../services/cloud_sync.service');
-      await persistDeliveries(deliveredItems.map(item => ({
+      cloudPersisted = await persistDeliveries(deliveredItems.map(item => ({
         id: item.delivery_id,
         entitlement_id: item.entitlement_id,
         worker_id: worker.id,
         combo_id: item.combo_id,
-        campaign_id: campaignId,
+        valid_date: item.valid_date || today,
+        distribution_point_id: item.distribution_point_id,
+        campaign_id: item.campaign_id || campaignId,
+        delivered_by_user_id: operatorUserId,
         verification_method: 'manual_operador',
+        signature_proof: item.signature_proof,
+        challenge_nonce: item.challenge_nonce,
+        override_reason: item.override_reason,
         delivered_at: new Date().toISOString()
       })));
+      if (!cloudPersisted) {
+        console.warn('[OPERADOR DELIVER] Respaldo en Supabase pendiente de reintento.');
+      }
     } catch (e) {
       console.warn('[OPERADOR DELIVER CLOUD WARN]', e.message);
     }
@@ -366,6 +481,7 @@ const operadorDeliver = async (req, res) => {
       success: true,
       message: `¡Se entregaron ${strictlyPending.length} combo(s) a ${worker.full_name} (${worker.document_id}) con éxito!`,
       delivered_count: strictlyPending.length,
+      cloud_persisted: cloudPersisted,
       worker: {
         id: worker.id,
         document_id: worker.document_id,
@@ -437,10 +553,9 @@ const operadorSyncBatch = async (req, res) => {
   let processed = 0;
   let alreadyDelivered = 0;
   const errors = [];
-  const distPoint = db.prepare("SELECT id FROM distribution_points LIMIT 1").get();
-  const distPointId = distPoint ? distPoint.id : '550e8400-e29b-41d4-a716-446655440000';
-  const activeCamp = db.prepare("SELECT id FROM delivery_campaigns WHERE status = 'en_curso' LIMIT 1").get();
+  const activeCamp = getActiveCampaign();
   const campaignId = activeCamp ? activeCamp.id : null;
+  const comboPointMap = getCampaignComboPointMap(campaignId);
 
   for (const item of deliveries) {
     const workerId = item.worker_id || item.workerId;
@@ -469,29 +584,19 @@ const operadorSyncBatch = async (req, res) => {
         }
       } catch (e) {}
 
-      // Buscar combos pendientes
-      let pendSql = `
-        SELECT MIN(e.id) as id, e.combo_id, c.name as combo_name
-        FROM daily_entitlements e
-        JOIN combos c ON e.combo_id = c.id
-        WHERE e.worker_id = ? AND e.valid_date = ? AND e.status = 'pending' AND c.is_active = 1 AND c.name NOT LIKE '__SYSTEM_%'
-      `;
-      const pendParams = [worker.id, today];
-      if (activeCamp) {
-        pendSql += ` AND (e.campaign_id = ? OR e.combo_id IN (
-          SELECT combo_id FROM campaign_combos WHERE campaign_id = ?
-          UNION
-          SELECT combo_id FROM delivery_campaigns WHERE id = ? AND combo_id IS NOT NULL
-        ))`;
-        pendParams.push(activeCamp.id, activeCamp.id, activeCamp.id);
-      }
-      pendSql += ` GROUP BY e.combo_id ORDER BY c.created_at ASC, c.id ASC LIMIT 4`;
-      const strictlyPending = db.prepare(pendSql).all(...pendParams);
+      const strictlyPending = getPendingEntitlementsForOperator(worker.id, today);
 
       if (strictlyPending.length === 0) {
         alreadyDelivered++;
         continue;
       }
+
+      const opUserId = resolveOperatorWorkerId(
+        item.delivered_by_user_id,
+        req.user && req.user.id,
+        req.user && req.user.document_id,
+        req.user && req.user.sub
+      );
 
       const deliveredItems = [];
       const tx = db.transaction(() => {
@@ -499,8 +604,10 @@ const operadorSyncBatch = async (req, res) => {
           const deliveryId = crypto.randomUUID();
           const nonce = crypto.randomBytes(8).toString('hex');
           const deliveredAt = item.delivered_at || new Date().toISOString();
-
-          const opUserId = item.delivered_by_user_id || (req.user && (req.user.id || req.user.sub)) || null;
+          const sigProof = 'OFFLINE_SYNC_' + Date.now();
+          const overrideReason = item.note || 'Sincronización diferida desde Puesto de Operador Offline';
+          const finalCampaignId = campaignId || ent.campaign_id || null;
+          const finalPointId = resolveDistributionPointId(activeCamp, comboPointMap, ent.combo_id, ent.distribution_point_id);
 
           db.prepare(`
             INSERT INTO deliveries (
@@ -512,43 +619,62 @@ const operadorSyncBatch = async (req, res) => {
             deliveryId,
             ent.id,
             worker.id,
-            distPointId,
+            finalPointId,
             opUserId,
-            'OFFLINE_SYNC_' + Date.now(),
+            sigProof,
             nonce,
             opUserId,
-            item.note || 'Sincronización diferida desde Puesto de Operador Offline',
+            overrideReason,
             deliveredAt,
-            campaignId
+            finalCampaignId
           );
 
-          db.prepare(`
-            UPDATE daily_entitlements 
-            SET status = 'claimed' 
-            WHERE worker_id = ? AND valid_date = ? AND combo_id = ?
-          `).run(worker.id, today, ent.combo_id);
+          if (campaignId) {
+            db.prepare(`
+              UPDATE daily_entitlements
+              SET status = 'claimed'
+              WHERE worker_id = ? AND combo_id = ? AND (id = ? OR campaign_id = ?)
+            `).run(worker.id, ent.combo_id, ent.id, campaignId);
+          } else {
+            db.prepare("UPDATE daily_entitlements SET status = 'claimed' WHERE id = ?").run(ent.id);
+          }
 
           deliveredItems.push({
             delivery_id: deliveryId,
             entitlement_id: ent.id,
-            combo_id: ent.combo_id
+            combo_id: ent.combo_id,
+            valid_date: ent.valid_date,
+            distribution_point_id: finalPointId,
+            campaign_id: finalCampaignId,
+            signature_proof: sigProof,
+            challenge_nonce: nonce,
+            override_reason: overrideReason
           });
         }
       });
       tx();
 
-      // Respaldo en Supabase
+      // Respaldo en Supabase (otras instancias lo hidratarán desde ahí)
       try {
         const { persistDeliveries } = require('../services/cloud_sync.service');
-        await persistDeliveries(deliveredItems.map(d => ({
+        const cloudOk = await persistDeliveries(deliveredItems.map(d => ({
           id: d.delivery_id,
           entitlement_id: d.entitlement_id,
           worker_id: worker.id,
           combo_id: d.combo_id,
-          campaign_id: campaignId,
+          valid_date: d.valid_date || today,
+          distribution_point_id: d.distribution_point_id,
+          campaign_id: d.campaign_id || campaignId,
+          delivered_by_user_id: opUserId,
           verification_method: 'manual_operador_offline',
+          signature_proof: d.signature_proof,
+          challenge_nonce: d.challenge_nonce,
+          override_reason: d.override_reason,
           delivered_at: item.delivered_at || new Date().toISOString()
         })));
+        if (!cloudOk) {
+          console.warn('[OPERADOR SYNC BATCH] Respaldo en Supabase pendiente de reintento.');
+        }
       } catch (e) {}
 
       processed++;
