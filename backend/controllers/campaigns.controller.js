@@ -8,6 +8,12 @@ const { cache } = require('../services/cache.service');
 const { hydrateCampaignsIntoLocalDb } = require('../services/campaign_sync.service');
 const { getCampaignPeriodMetrics } = require('../services/campaign_metrics.service');
 const rosterService = require('../services/roster.service');
+const {
+  findMissingForeignKeys,
+  foreignKeyErrorPayload,
+  normalizeIds,
+  normalizeOptionalId
+} = require('../services/foreign_key_validation.service');
 
 const SYNC_CAMPAIGNS_STORE_UUID = 'c0000000-ca11-4000-8000-000000000001';
 
@@ -435,12 +441,26 @@ const createCampaign = async (req, res) => {
   // Soportar array de combos o combo individual
   let finalComboIds = [];
   if (Array.isArray(combo_ids) && combo_ids.length > 0) {
-    finalComboIds = combo_ids;
+    finalComboIds = normalizeIds(combo_ids);
   } else if (combo_id) {
-    finalComboIds = [combo_id];
+    finalComboIds = normalizeIds([combo_id]);
   }
 
   try {
+    const assignmentPointIds = combo_point_assignments && typeof combo_point_assignments === 'object'
+      ? Object.values(combo_point_assignments)
+      : [];
+    const missingReferences = findMissingForeignKeys(db, {
+      comboIds: finalComboIds,
+      distributionPointIds: [
+        distribution_point_id,
+        ...assignmentPointIds
+      ]
+    });
+    if (missingReferences.length > 0) {
+      return res.status(422).json(foreignKeyErrorPayload(missingReferences));
+    }
+
     const tx = db.transaction(() => {
       // Validar claves foráneas
       const validCombos = [];
@@ -587,31 +607,41 @@ const updateCampaign = async (req, res) => {
 
     // Validación de la lista explícita de combos (una jornada siempre debe conservar al menos uno)
     if (Array.isArray(combo_ids)) {
-      const requestedComboIds = combo_ids.filter(Boolean);
+      const requestedComboIds = normalizeIds(combo_ids);
       if (requestedComboIds.length === 0) {
         return res.status(400).json({ error: 'Debe mantener al menos un combo asignado a la jornada.' });
-      }
-      const existingCount = requestedComboIds.filter(cId => db.prepare('SELECT id FROM combos WHERE id = ?').get(cId)).length;
-      if (existingCount === 0) {
-        return res.status(400).json({ error: 'Ninguno de los combos seleccionados existe en el catálogo.' });
       }
     }
 
     // Identificar combos finales si fueron provistos
     let finalComboIds = null;
     if (Array.isArray(combo_ids) && combo_ids.length > 0) {
-      finalComboIds = combo_ids;
+      finalComboIds = normalizeIds(combo_ids);
     } else if (combo_id) {
-      finalComboIds = [combo_id];
+      finalComboIds = normalizeIds([combo_id]);
     }
 
     if (finalComboIds !== null) {
-      const validRequested = [...new Set(finalComboIds)].filter(cId =>
-        cId && db.prepare('SELECT id FROM combos WHERE id = ?').get(cId)
-      );
-      if (validRequested.length === 0) {
+      if (finalComboIds.length === 0) {
         return res.status(400).json({ error: 'Debe mantener al menos un combo válido asignado a la jornada.' });
       }
+    }
+
+    const requestedPointId = distribution_point_id !== undefined
+      ? normalizeOptionalId(distribution_point_id)
+      : normalizeOptionalId(camp.distribution_point_id);
+    const assignmentPointIds = combo_point_assignments && typeof combo_point_assignments === 'object'
+      ? Object.values(combo_point_assignments)
+      : [];
+    const missingReferences = findMissingForeignKeys(db, {
+      comboIds: finalComboIds || [camp.combo_id],
+      distributionPointIds: [
+        requestedPointId,
+        ...assignmentPointIds
+      ]
+    });
+    if (missingReferences.length > 0) {
+      return res.status(422).json(foreignKeyErrorPayload(missingReferences));
     }
 
     const tx = db.transaction(() => {
@@ -620,14 +650,9 @@ const updateCampaign = async (req, res) => {
         db.prepare("UPDATE delivery_campaigns SET status = 'suspendida' WHERE status = 'en_curso' AND id != ?").run(id);
       }
 
-      let validPointId = camp.distribution_point_id;
+      let validPointId = requestedPointId;
       if (distribution_point_id !== undefined) {
-        if (distribution_point_id) {
-          const ptCheck = db.prepare('SELECT id FROM distribution_points WHERE id = ?').get(distribution_point_id);
-          if (ptCheck) validPointId = ptCheck.id;
-        } else {
-          validPointId = null;
-        }
+        validPointId = requestedPointId;
       }
 
       let primaryComboId = camp.combo_id;

@@ -8,6 +8,11 @@ const { hashPassword, generateMagicLinkToken } = require('../crypto-utils');
 const { maskIdentifier } = require('../services/audit_redaction.service');
 const { cache } = require('../services/cache.service');
 const { dbRouter } = require('../services/db_router.service');
+const {
+  findMissingForeignKeys,
+  foreignKeyErrorPayload,
+  normalizeOptionalId
+} = require('../services/foreign_key_validation.service');
 
 const getKpis = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -768,9 +773,16 @@ const createCombo = async (req, res) => {
   const cons = conservation || (info.includes('Frío') ? 'Cadena de Frío (-18°C)' : 'Ambiente');
   const target = target_qty || '1';
   const activeVal = is_active !== undefined ? (is_active ? 1 : 0) : 1;
-  const cleanCampaignId = campaign_id && campaign_id.trim() ? campaign_id.trim() : null;
+  const cleanCampaignId = normalizeOptionalId(campaign_id);
 
   try {
+    const missingReferences = findMissingForeignKeys(db, {
+      campaignIds: cleanCampaignId ? [cleanCampaignId] : []
+    });
+    if (missingReferences.length > 0) {
+      return res.status(422).json(foreignKeyErrorPayload(missingReferences));
+    }
+
     const insert = db.prepare(`
       INSERT INTO combos (
         id, name, description, category, calories, dietary_info, items_detail, 
@@ -778,7 +790,22 @@ const createCombo = async (req, res) => {
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    insert.run(newId, name.trim(), items || description || '', cat, cal, info, items, comboIcon, weight, mesa, mesaNum, cons, target, activeVal, cleanCampaignId);
+    const tx = db.transaction(() => {
+      insert.run(newId, name.trim(), items || description || '', cat, cal, info, items, comboIcon, weight, mesa, mesaNum, cons, target, activeVal, cleanCampaignId);
+
+      // campaign_combos es la relación canónica que utilizan las jornadas
+      // activas. Mantener también el campo legacy combos.campaign_id permite
+      // compatibilidad con el catálogo existente sin dejar el combo invisible
+      // para el flujo de despacho.
+      if (cleanCampaignId) {
+        db.prepare(`
+          INSERT INTO campaign_combos (campaign_id, combo_id)
+          VALUES (?, ?)
+          ON CONFLICT(campaign_id, combo_id) DO NOTHING
+        `).run(cleanCampaignId, newId);
+      }
+    });
+    tx();
 
     // Sincronización asíncrona garantizada con Supabase Cloud
     try {
@@ -816,6 +843,15 @@ const createCombo = async (req, res) => {
 
     if (activeVal === 1) {
       reconcileComboEntitlements(newId, true);
+    }
+
+    // Persistir también la relación combo ↔ jornada para que otros nodos
+    // puedan hidratarla desde el almacén de campañas en Supabase.
+    try {
+      const { syncCampaignsToCloud } = require('./campaigns.controller');
+      await syncCampaignsToCloud();
+    } catch (syncErr) {
+      console.warn('[COMBO CAMPAIGN SYNC WARN]', syncErr.message);
     }
 
     await cache.delPattern('combos:*');
@@ -937,42 +973,69 @@ const updateCombo = async (req, res) => {
 
     const cat = category !== undefined ? category : existing.category;
     const comboIcon = icon !== undefined ? icon : (existing.icon || (cat === 'proteico' || cat === 'combo_proteico' ? '🍗' : '🍱'));
-    const newCampId = campaign_id !== undefined ? (campaign_id && campaign_id.trim() ? campaign_id.trim() : null) : existing.campaign_id;
+    const newCampId = campaign_id !== undefined
+      ? normalizeOptionalId(campaign_id)
+      : normalizeOptionalId(existing.campaign_id);
 
-    db.prepare(`
-      UPDATE combos SET
-        name = COALESCE(?, name),
-        description = COALESCE(?, description),
-        category = COALESCE(?, category),
-        calories = COALESCE(?, calories),
-        dietary_info = COALESCE(?, dietary_info),
-        items_detail = COALESCE(?, items_detail),
-        icon = COALESCE(?, icon),
-        weight_kg = COALESCE(?, weight_kg),
-        is_active = COALESCE(?, is_active),
-        mesa_name = COALESCE(?, mesa_name),
-        mesa_number = COALESCE(?, mesa_number),
-        conservation = COALESCE(?, conservation),
-        target_qty = COALESCE(?, target_qty),
-        campaign_id = ?
-      WHERE id = ?
-    `).run(
-      name !== undefined ? name.trim() : null,
-      description !== undefined ? description : null,
-      cat,
-      calories !== undefined ? parseInt(calories, 10) : null,
-      dietary_info !== undefined ? dietary_info : null,
-      items_detail !== undefined ? items_detail.trim() : null,
-      comboIcon,
-      weight_kg !== undefined ? parseFloat(weight_kg) : null,
-      is_active !== undefined ? (is_active ? 1 : 0) : null,
-      mesa_name !== undefined ? mesa_name : null,
-      mesa_number !== undefined ? parseInt(mesa_number, 10) : null,
-      conservation !== undefined ? conservation : null,
-      target_qty !== undefined ? target_qty : null,
-      newCampId,
-      id
-    );
+    const missingReferences = findMissingForeignKeys(db, {
+      campaignIds: newCampId ? [newCampId] : []
+    });
+    if (missingReferences.length > 0) {
+      return res.status(422).json(foreignKeyErrorPayload(missingReferences));
+    }
+
+    const tx = db.transaction(() => {
+      db.prepare(`
+        UPDATE combos SET
+          name = COALESCE(?, name),
+          description = COALESCE(?, description),
+          category = COALESCE(?, category),
+          calories = COALESCE(?, calories),
+          dietary_info = COALESCE(?, dietary_info),
+          items_detail = COALESCE(?, items_detail),
+          icon = COALESCE(?, icon),
+          weight_kg = COALESCE(?, weight_kg),
+          is_active = COALESCE(?, is_active),
+          mesa_name = COALESCE(?, mesa_name),
+          mesa_number = COALESCE(?, mesa_number),
+          conservation = COALESCE(?, conservation),
+          target_qty = COALESCE(?, target_qty),
+          campaign_id = ?
+        WHERE id = ?
+      `).run(
+        name !== undefined ? name.trim() : null,
+        description !== undefined ? description : null,
+        cat,
+        calories !== undefined ? parseInt(calories, 10) : null,
+        dietary_info !== undefined ? dietary_info : null,
+        items_detail !== undefined ? items_detail.trim() : null,
+        comboIcon,
+        weight_kg !== undefined ? parseFloat(weight_kg) : null,
+        is_active !== undefined ? (is_active ? 1 : 0) : null,
+        mesa_name !== undefined ? mesa_name : null,
+        mesa_number !== undefined ? parseInt(mesa_number, 10) : null,
+        conservation !== undefined ? conservation : null,
+        target_qty !== undefined ? target_qty : null,
+        newCampId,
+        id
+      );
+
+      // Sincronizar la relación canónica cuando se asigna o cambia la jornada.
+      if (campaign_id !== undefined) {
+        const previousCampId = normalizeOptionalId(existing.campaign_id);
+        if (previousCampId && previousCampId !== newCampId) {
+          db.prepare('DELETE FROM campaign_combos WHERE campaign_id = ? AND combo_id = ?').run(previousCampId, id);
+        }
+        if (newCampId) {
+          db.prepare(`
+            INSERT INTO campaign_combos (campaign_id, combo_id)
+            VALUES (?, ?)
+            ON CONFLICT(campaign_id, combo_id) DO NOTHING
+          `).run(newCampId, id);
+        }
+      }
+    });
+    tx();
 
     // Reconciliar si cambió el estado activo
     if (is_active !== undefined && (is_active ? 1 : 0) !== existing.is_active) {
@@ -1012,6 +1075,13 @@ const updateCombo = async (req, res) => {
       }
     } catch (e) {
       console.warn('[SUPABASE UPDATE COMBO EXCEPTION]', e.message);
+    }
+
+    try {
+      const { syncCampaignsToCloud } = require('./campaigns.controller');
+      await syncCampaignsToCloud();
+    } catch (syncErr) {
+      console.warn('[COMBO CAMPAIGN SYNC WARN]', syncErr.message);
     }
 
     await cache.delPattern('combos:*');
