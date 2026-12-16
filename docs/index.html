@@ -170,6 +170,68 @@
       </div>
     </section>
 
+    <section class="section" id="der-guia">
+      <div class="section-head">
+        <h2>🗄️ Diagramas de base de datos (DER)</h2>
+        <span>Conceptual · Lógico · Físico — 29 tablas reales</span>
+      </div>
+      <div class="grid">
+        <div class="card">
+          <div class="card-top">
+            <span class="icon">🧩</span>
+            <span class="badge flow">Conceptual</span>
+          </div>
+          <h3>DER conceptual — “qué existe”</h3>
+          <p>Entidades y relaciones de alto nivel sin tipos de datos ni detalles técnicos: trabajador, departamento, combo, jornada, padrón, derecho, entrega, sede y acta.</p>
+          <div class="links">
+            <a class="chip" href="diagrams/modelo-conceptual-erd.html" target="_blank" rel="noopener">Abrir DER conceptual ↗</a>
+            <a class="chip" href="diagrams/modelo-conceptual-erd.json" target="_blank" rel="noopener">JSON</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="icon">🧱</span>
+            <span class="badge">Lógico</span>
+          </div>
+          <h3>DER lógico — “cómo se organiza”</h3>
+          <p>Tablas lógicas, columnas principales, PK/FK y cardinalidades 1:1, 1:N y N:M del núcleo institucional, independiente del motor.</p>
+          <div class="links">
+            <a class="chip" href="diagrams/modelo-logico-erd.html" target="_blank" rel="noopener">Abrir DER lógico ↗</a>
+            <a class="chip" href="diagrams/modelo-logico-erd.json" target="_blank" rel="noopener">JSON</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="icon">🗃️</span>
+            <span class="badge arch">Físico</span>
+          </div>
+          <h3>DER físico — 29 tablas SQLite/Supabase</h3>
+          <p>Esquema real con tipos exactos SQL, PK/FK/UK, índices, restricciones, trigger y 5 dominios funcionales.</p>
+          <div class="links">
+            <a class="chip" href="diagrams/modelo-datos-erd.html" target="_blank" rel="noopener">Abrir DER físico ↗</a>
+            <a class="chip" href="diagrams/modelo-datos-erd.json" target="_blank" rel="noopener">JSON</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="note" style="margin-top:1rem; border-left-color:#059669;">
+        <div style="font-size:0.86rem; font-weight:800; color:#0f172a; margin-bottom:0.45rem;">📖 ¿Cómo leer un diagrama de base de datos?</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:0.65rem;">
+          <div><strong>Entidades / tablas:</strong> representan objetos o conceptos del sistema, por ejemplo <code>workers</code>, <code>combos</code>, <code>delivery_campaigns</code> y <code>deliveries</code>.</div>
+          <div><strong>PK — Clave primaria:</strong> identifica de forma única cada fila, por ejemplo <code>workers.id</code> o <code>deliveries.id</code>.</div>
+          <div><strong>FK — Clave foránea:</strong> referencia otra tabla y mantiene integridad referencial, por ejemplo <code>deliveries.worker_id → workers.id</code>.</div>
+          <div><strong>Cardinalidad 1:1:</strong> una fila se relaciona con una sola fila (ej. derecho de retiro → entrega).</div>
+          <div><strong>Cardinalidad 1:N:</strong> una fila se relaciona con muchas filas (ej. <code>departments 1:N workers</code>).</div>
+          <div><strong>Cardinalidad N:M:</strong> muchas filas con muchas filas mediante tabla puente (ej. jornadas ↔ combos vía <code>campaign_combos</code>).</div>
+        </div>
+        <div style="margin-top:0.65rem; font-size:0.74rem; color:#475569;">
+          <strong>Notación Crow’s Foot (pata de gallo):</strong> <code>|</code> uno · <code>O</code> cero u opcional · <code>&lt;</code> muchos. El lado con la “pata de gallo” indica el extremo “muchos” de la relación.
+        </div>
+      </div>
+    </section>
+
     <section class="section">
       <div class="section-head">
         <h2>📘 Manuales de entrega</h2>

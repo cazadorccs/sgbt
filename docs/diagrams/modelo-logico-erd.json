@@ -1,0 +1,1005 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Modelo logico de datos SGBT ? organizacion institucional",
+    "locale": "es",
+    "output": "docs/diagrams/modelo-logico-erd.html",
+    "quality_profile": "standard",
+    "repository": {
+      "url": "https://github.com/cazadorccs/sgbt.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "c38f70cee87384b5cd5d996b1e88e7ed02a0d3b3"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapY": 34,
+    "gapX": 70
+  },
+  "entities": [
+    {
+      "id": "departments",
+      "label": "departments",
+      "sublabel": "Unidades organizativas",
+      "tag": "identidad",
+      "row": 0,
+      "col": 0,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 177,
+          "end_line": 183
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "code",
+          "type": "texto",
+          "key": "uk"
+        },
+        {
+          "name": "name",
+          "type": "texto"
+        },
+        {
+          "name": "cost_center",
+          "type": "texto"
+        }
+      ]
+    },
+    {
+      "id": "workers",
+      "label": "workers",
+      "sublabel": "Padron de trabajadores",
+      "tag": "identidad",
+      "row": 1,
+      "col": 0,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 186,
+          "end_line": 202
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "document_id",
+          "type": "texto",
+          "key": "uk"
+        },
+        {
+          "name": "full_name",
+          "type": "texto"
+        },
+        {
+          "name": "email",
+          "type": "texto",
+          "key": "uk"
+        },
+        {
+          "name": "department_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "departments.id"
+        },
+        {
+          "name": "worker_type",
+          "type": "texto"
+        },
+        {
+          "name": "role",
+          "type": "texto"
+        },
+        {
+          "name": "status",
+          "type": "texto"
+        },
+        {
+          "name": "enrollment_status",
+          "type": "texto"
+        }
+      ]
+    },
+    {
+      "id": "passkey_credentials",
+      "label": "passkey_credentials",
+      "sublabel": "Passkeys FIDO2",
+      "tag": "seguridad",
+      "row": 0,
+      "col": 1,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 227,
+          "end_line": 238
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "worker_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "credential_id",
+          "type": "texto",
+          "key": "uk"
+        },
+        {
+          "name": "public_key",
+          "type": "texto"
+        },
+        {
+          "name": "status",
+          "type": "texto"
+        }
+      ]
+    },
+    {
+      "id": "nfc_cards",
+      "label": "nfc_cards",
+      "sublabel": "Tarjetas NFC",
+      "tag": "seguridad",
+      "row": 1,
+      "col": 1,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 254,
+          "end_line": 262
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "worker_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "card_uid",
+          "type": "texto",
+          "key": "uk"
+        },
+        {
+          "name": "status",
+          "type": "texto"
+        }
+      ]
+    },
+    {
+      "id": "user_mfa",
+      "label": "user_mfa",
+      "sublabel": "Segundo factor TOTP",
+      "tag": "seguridad",
+      "row": 2,
+      "col": 1,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 490,
+          "end_line": 497
+        }
+      ],
+      "attributes": [
+        {
+          "name": "worker_id",
+          "type": "UUID",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "workers.id"
+        },
+        {
+          "name": "mfa_enabled",
+          "type": "booleano"
+        },
+        {
+          "name": "totp_secret",
+          "type": "texto"
+        },
+        {
+          "name": "backup_codes",
+          "type": "JSON"
+        }
+      ]
+    },
+    {
+      "id": "combos",
+      "label": "combos",
+      "sublabel": "Catalogo de beneficios",
+      "tag": "beneficios",
+      "row": 0,
+      "col": 2,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 265,
+          "end_line": 274
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "texto"
+        },
+        {
+          "name": "category",
+          "type": "texto"
+        },
+        {
+          "name": "weight_kg",
+          "type": "numero"
+        },
+        {
+          "name": "is_active",
+          "type": "booleano"
+        }
+      ]
+    },
+    {
+      "id": "distribution_points",
+      "label": "distribution_points",
+      "sublabel": "Sedes de entrega",
+      "tag": "beneficios",
+      "row": 1,
+      "col": 2,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 277,
+          "end_line": 284
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "texto"
+        },
+        {
+          "name": "location_code",
+          "type": "texto",
+          "key": "uk"
+        },
+        {
+          "name": "address",
+          "type": "texto"
+        },
+        {
+          "name": "is_active",
+          "type": "booleano"
+        }
+      ]
+    },
+    {
+      "id": "delivery_campaigns",
+      "label": "delivery_campaigns",
+      "sublabel": "Jornadas de despacho",
+      "tag": "beneficios",
+      "row": 2,
+      "col": 2,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 360,
+          "end_line": 372
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "texto"
+        },
+        {
+          "name": "start_date",
+          "type": "fecha"
+        },
+        {
+          "name": "end_date",
+          "type": "fecha"
+        },
+        {
+          "name": "target_group",
+          "type": "texto"
+        },
+        {
+          "name": "combo_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "combos.id"
+        },
+        {
+          "name": "distribution_point_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "distribution_points.id"
+        },
+        {
+          "name": "status",
+          "type": "texto"
+        }
+      ]
+    },
+    {
+      "id": "campaign_combos",
+      "label": "campaign_combos",
+      "sublabel": "N:M jornada-combo",
+      "tag": "beneficios",
+      "row": 3,
+      "col": 2,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 375,
+          "end_line": 381
+        }
+      ],
+      "attributes": [
+        {
+          "name": "campaign_id",
+          "type": "UUID",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "delivery_campaigns.id"
+        },
+        {
+          "name": "combo_id",
+          "type": "UUID",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "combos.id"
+        },
+        {
+          "name": "distribution_point_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "distribution_points.id"
+        }
+      ]
+    },
+    {
+      "id": "campaign_rosters",
+      "label": "campaign_rosters",
+      "sublabel": "Padron versionado",
+      "tag": "beneficios",
+      "row": 4,
+      "col": 2,
+      "sources": [
+        {
+          "path": "migrations/004_add_campaign_rosters.sql",
+          "line": 4,
+          "end_line": 17
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "campaign_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "delivery_campaigns.id"
+        },
+        {
+          "name": "version",
+          "type": "entero"
+        },
+        {
+          "name": "source",
+          "type": "texto"
+        },
+        {
+          "name": "status",
+          "type": "texto"
+        },
+        {
+          "name": "total_beneficiaries",
+          "type": "entero"
+        },
+        {
+          "name": "loaded_at",
+          "type": "fecha-hora"
+        }
+      ]
+    },
+    {
+      "id": "campaign_roster_members",
+      "label": "campaign_roster_members",
+      "sublabel": "Miembros del padron",
+      "tag": "beneficios",
+      "row": 5,
+      "col": 2,
+      "sources": [
+        {
+          "path": "migrations/004_add_campaign_rosters.sql",
+          "line": 20,
+          "end_line": 29
+        }
+      ],
+      "attributes": [
+        {
+          "name": "roster_id",
+          "type": "UUID",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "campaign_rosters.id"
+        },
+        {
+          "name": "worker_id",
+          "type": "UUID",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "workers.id"
+        },
+        {
+          "name": "document_id",
+          "type": "texto"
+        },
+        {
+          "name": "full_name",
+          "type": "texto"
+        },
+        {
+          "name": "department_name",
+          "type": "texto"
+        },
+        {
+          "name": "worker_type",
+          "type": "texto"
+        }
+      ]
+    },
+    {
+      "id": "daily_entitlements",
+      "label": "daily_entitlements",
+      "sublabel": "Derechos de retiro",
+      "tag": "beneficios",
+      "row": 6,
+      "col": 2,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 287,
+          "end_line": 298
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "worker_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "combo_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "combos.id"
+        },
+        {
+          "name": "valid_date",
+          "type": "fecha"
+        },
+        {
+          "name": "shift",
+          "type": "texto"
+        },
+        {
+          "name": "status",
+          "type": "texto"
+        },
+        {
+          "name": "campaign_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "delivery_campaigns.id"
+        },
+        {
+          "name": "distribution_point_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "distribution_points.id"
+        },
+        {
+          "name": "batch_order_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "department_batch_orders.id"
+        }
+      ]
+    },
+    {
+      "id": "deliveries",
+      "label": "deliveries",
+      "sublabel": "Entregas fisicas",
+      "tag": "beneficios",
+      "row": 7,
+      "col": 2,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 301,
+          "end_line": 315
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "entitlement_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "daily_entitlements.id"
+        },
+        {
+          "name": "worker_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "workers.id"
+        },
+        {
+          "name": "distribution_point_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "distribution_points.id"
+        },
+        {
+          "name": "verification_method",
+          "type": "texto"
+        },
+        {
+          "name": "campaign_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "delivery_campaigns.id"
+        },
+        {
+          "name": "batch_order_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "department_batch_orders.id"
+        },
+        {
+          "name": "is_offline_sync",
+          "type": "booleano"
+        },
+        {
+          "name": "delivered_at",
+          "type": "fecha-hora"
+        }
+      ]
+    },
+    {
+      "id": "department_batch_orders",
+      "label": "department_batch_orders",
+      "sublabel": "Lotes institucionales",
+      "tag": "operacion",
+      "row": 0,
+      "col": 3,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 436,
+          "end_line": 458
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "order_number",
+          "type": "texto",
+          "key": "uk"
+        },
+        {
+          "name": "department_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "departments.id"
+        },
+        {
+          "name": "combo_id",
+          "type": "UUID",
+          "key": "fk",
+          "references": "combos.id"
+        },
+        {
+          "name": "total_beneficiaries",
+          "type": "entero"
+        },
+        {
+          "name": "total_combos",
+          "type": "entero"
+        },
+        {
+          "name": "delegate_name",
+          "type": "texto"
+        },
+        {
+          "name": "delegate_document_id",
+          "type": "texto"
+        },
+        {
+          "name": "status",
+          "type": "texto"
+        }
+      ]
+    },
+    {
+      "id": "ministerial_actas",
+      "label": "ministerial_actas",
+      "sublabel": "Actas de cierre",
+      "tag": "operacion",
+      "row": 1,
+      "col": 3,
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 464,
+          "end_line": 485
+        }
+      ],
+      "attributes": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "key": "pk"
+        },
+        {
+          "name": "acta_number",
+          "type": "texto",
+          "key": "uk"
+        },
+        {
+          "name": "acta_type",
+          "type": "texto"
+        },
+        {
+          "name": "title",
+          "type": "texto"
+        },
+        {
+          "name": "campaign_date",
+          "type": "fecha"
+        },
+        {
+          "name": "total_combos_assigned",
+          "type": "entero"
+        },
+        {
+          "name": "digital_acta_hash",
+          "type": "texto"
+        },
+        {
+          "name": "generated_by",
+          "type": "UUID",
+          "key": "fk",
+          "references": "workers.id"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "workers_department",
+      "from": "workers",
+      "to": "departments",
+      "label": "pertenece a",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "passkey_worker",
+      "from": "passkey_credentials",
+      "to": "workers",
+      "label": "autentica a",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "nfc_worker",
+      "from": "nfc_cards",
+      "to": "workers",
+      "label": "identifica a",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "mfa_worker",
+      "from": "user_mfa",
+      "to": "workers",
+      "label": "protege a",
+      "fromCardinality": "one",
+      "toCardinality": "one"
+    },
+    {
+      "id": "campaign_point",
+      "from": "delivery_campaigns",
+      "to": "distribution_points",
+      "label": "sede principal",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "campaign_combo",
+      "from": "delivery_campaigns",
+      "to": "combos",
+      "label": "combo principal",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "campaign_combos_campaign",
+      "from": "campaign_combos",
+      "to": "delivery_campaigns",
+      "label": "agrupa",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "campaign_combos_combo",
+      "from": "campaign_combos",
+      "to": "combos",
+      "label": "incluye",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "campaign_combos_point",
+      "from": "campaign_combos",
+      "to": "distribution_points",
+      "label": "sede por combo",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "roster_campaign",
+      "from": "campaign_rosters",
+      "to": "delivery_campaigns",
+      "label": "versiona",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "roster_member_roster",
+      "from": "campaign_roster_members",
+      "to": "campaign_rosters",
+      "label": "compone",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "roster_member_worker",
+      "from": "campaign_roster_members",
+      "to": "workers",
+      "label": "convoca a",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "entitlement_worker",
+      "from": "daily_entitlements",
+      "to": "workers",
+      "label": "asignado a",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "entitlement_combo",
+      "from": "daily_entitlements",
+      "to": "combos",
+      "label": "otorga",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "entitlement_campaign",
+      "from": "daily_entitlements",
+      "to": "delivery_campaigns",
+      "label": "emitido en",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "entitlement_point",
+      "from": "daily_entitlements",
+      "to": "distribution_points",
+      "label": "retira en",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "entitlement_batch",
+      "from": "daily_entitlements",
+      "to": "department_batch_orders",
+      "label": "agrupado en",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "delivery_entitlement",
+      "from": "deliveries",
+      "to": "daily_entitlements",
+      "label": "materializa",
+      "fromCardinality": "one",
+      "toCardinality": "one"
+    },
+    {
+      "id": "delivery_worker",
+      "from": "deliveries",
+      "to": "workers",
+      "label": "recibe",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "delivery_point",
+      "from": "deliveries",
+      "to": "distribution_points",
+      "label": "ocurre en",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "delivery_campaign",
+      "from": "deliveries",
+      "to": "delivery_campaigns",
+      "label": "pertenece a",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "delivery_batch",
+      "from": "deliveries",
+      "to": "department_batch_orders",
+      "label": "despacho en lote",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "batch_department",
+      "from": "department_batch_orders",
+      "to": "departments",
+      "label": "solicitado por",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "batch_combo",
+      "from": "department_batch_orders",
+      "to": "combos",
+      "label": "contiene",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "acta_worker",
+      "from": "ministerial_actas",
+      "to": "workers",
+      "label": "generada por",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Nivel logico",
+      "items": [
+        "Independiente del motor: usa tipos logicos UUID, texto, fecha, entero y booleano",
+        "Conserva tablas, columnas principales, PK/FK y cardinalidades del nucleo institucional",
+        "Las tablas de seguridad, operacion e infraestructura completas se detallan en el ERD fisico"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Cardinalidades clave",
+      "items": [
+        "departments 1:N workers; workers 1:N daily_entitlements",
+        "delivery_campaigns N:M combos resuelto por campaign_combos",
+        "campaign_rosters N:M workers resuelto por campaign_roster_members",
+        "daily_entitlements 1:1 deliveries: cada derecho se materializa en una unica entrega"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Relaciones opcionales",
+      "items": [
+        "Las lineas discontinuas indican llaves foraneas opcionales (sede, jornada o lote sin asignar)",
+        "Un lote departamental puede agrupar derechos y entregas de varios trabajadores",
+        "Un acta ministerial registra al trabajador que la genero"
+      ]
+    }
+  ]
+}

@@ -20,7 +20,9 @@ Cada diagrama es un archivo HTML autónomo (`standalone`), con capacidades nativ
 | **Ciclo de vida de la entrega** | `lifecycle` | [ciclo-vida-entrega.html](./ciclo-vida-entrega.html) | [ciclo-vida-entrega.json](./ciclo-vida-entrega.json) | Estados pending, claimed, respaldo cloud pendiente, sincronizado, cola offline, expirado y bloqueo de duplicados. |
 | **Arquitectura General (C4 Nivel 2)** | `architecture` | [c4-containers.html](./c4-containers.html) | [c4-containers.json](./c4-containers.json) | Modelo de contenedores C4: actores institucionales, frontends PWA, servicios core backend (Cripto, Idempotencia, SSE) y persistencia híbrida SQLite WAL + Supabase Cloud. |
 | **Flujo de Retiro y User Journey** | `sequence` | [user-journey-sequence.html](./user-journey-sequence.html) | [user-journey-sequence.json](./user-journey-sequence.json) | Secuencia cronológica del despacho con Passkeys FIDO2: biometría local en Secure Enclave, escaneo de QR dinámico temporal (180s), verificación ECDSA P-256, deducción atómica y feedback háptico. |
-| **Modelo de Datos Relacional (ERD actualizado)** | `erd` | [modelo-datos-erd.html](./modelo-datos-erd.html) | [modelo-datos-erd.json](./modelo-datos-erd.json) | Esquema real de 29 tablas y 296 columnas en 5 dominios (identidad, seguridad, beneficios, operación e infraestructura), con PK/FK/UK, 34 relaciones e índice anti-fraude. |
+| **Modelo Conceptual (DER)** | `erd` | [modelo-conceptual-erd.html](./modelo-conceptual-erd.html) | [modelo-conceptual-erd.json](./modelo-conceptual-erd.json) | Nivel “qué existe”: entidades y relaciones institucionales de alto nivel sin tipos SQL ni detalles de motor. |
+| **Modelo Lógico (DER)** | `erd` | [modelo-logico-erd.html](./modelo-logico-erd.html) | [modelo-logico-erd.json](./modelo-logico-erd.json) | Nivel “cómo se organiza”: tablas, columnas principales, PK/FK y cardinalidades 1:1, 1:N y N:M del núcleo institucional. |
+| **Modelo de Datos Relacional (ERD físico actualizado)** | `erd` | [modelo-datos-erd.html](./modelo-datos-erd.html) | [modelo-datos-erd.json](./modelo-datos-erd.json) | Nivel “dónde y cómo se guarda”: esquema real de 29 tablas y 296 columnas en 5 dominios, con tipos SQL, PK/FK/UK, 34 relaciones, índices y trigger. |
 | **Distribución Móvil Dual (PWA / TWA)** | `architecture` | [distribucion-movil-twa.html](./distribucion-movil-twa.html) | [distribucion-movil-twa.json](./distribucion-movil-twa.json) | Estrategia de despliegue móvil: PWA Edge-to-Edge para Beneficiarios y empaquetado APK Nativo TWA / Bubblewrap con Modo Kiosco y Screen Wake Lock para Operadores de Almacén. |
 
 ---
@@ -38,7 +40,15 @@ Cada diagrama es un archivo HTML autónomo (`standalone`), con capacidades nativ
 - **Fase 2 (Escaneo en Almacén):** Lectura óptica en punto de control y envío con cabecera `Idempotency-Key` a `/auth/verify-qr`.
 - **Fase 3 (Idempotencia y Despacho):** Comprobación en `idx_unique_daily_claim`, inserción transaccional atómica, emisión de SSE a monitores institucionales y vibración háptica multimodal al operador.
 
-### 3. [Diagrama de Modelo de Datos (ERD actualizado)](./modelo-datos-erd.html)
+### 3.1. [Diagrama de Modelo Conceptual (DER)](./modelo-conceptual-erd.html)
+- Entidades de negocio: Trabajador, Departamento, Jornada, Combo, Padrón, Derecho de Retiro, Entrega, Punto de Distribución y Acta Ministerial.
+- Relaciones de alto nivel con cardinalidad conceptual; útil para dirección, RRHH y auditoría.
+
+### 3.2. [Diagrama de Modelo Lógico (DER)](./modelo-logico-erd.html)
+- 15 tablas del núcleo institucional con 95 atributos principales y 25 relaciones.
+- Claves PK/FK y cardinalidades 1:1, 1:N y N:M; tipos lógicos independientes del motor.
+
+### 3.3. [Diagrama de Modelo Físico (ERD actualizado)](./modelo-datos-erd.html)
 - **Cobertura:** 29 tablas reales, 296 atributos y 34 relaciones de llave foránea derivadas del esquema SQLite.
 - **Dominio Identidad (`identidad`):** `departments`, `workers` y `operadores_puesto_autorizados`.
 - **Dominio Seguridad (`seguridad`):** credenciales passkey, huellas, NFC, MFA, sesiones por dispositivo, bloqueo de login, candados de hardware, tokens revocados, push e idempotencia.

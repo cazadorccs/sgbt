@@ -1,0 +1,234 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Modelo conceptual de datos SGBT — qué existe",
+    "locale": "es",
+    "output": "docs/diagrams/modelo-conceptual-erd.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/cazadorccs/sgbt.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "c38f70cee87384b5cd5d996b1e88e7ed02a0d3b3"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapY": 46,
+    "gapX": 86
+  },
+  "entities": [
+    {
+      "id": "departamento",
+      "label": "Departamento",
+      "sublabel": "unidad organizativa institucional",
+      "tag": "organizacion",
+      "row": 0,
+      "col": 0,
+      "sources": [
+        { "path": "docs/07_DICCIONARIO_DE_DATOS.md", "line": 1, "end_line": 1 }
+      ]
+    },
+    {
+      "id": "trabajador",
+      "label": "Trabajador / Beneficiario",
+      "sublabel": "persona en la nómina institucional",
+      "tag": "organizacion",
+      "row": 1,
+      "col": 0,
+      "sources": [
+        { "path": "backend/db.js", "line": 186, "end_line": 202 }
+      ]
+    },
+    {
+      "id": "combo",
+      "label": "Combo / Beneficio",
+      "sublabel": "paquete alimenticio o insumo a entregar",
+      "tag": "beneficios",
+      "row": 0,
+      "col": 1,
+      "sources": [
+        { "path": "backend/db.js", "line": 265, "end_line": 274 }
+      ]
+    },
+    {
+      "id": "padron",
+      "label": "Padrón de Jornada",
+      "sublabel": "listado aprobado de convocados",
+      "tag": "beneficios",
+      "row": 1,
+      "col": 1,
+      "sources": [
+        { "path": "backend/services/roster.service.js", "line": 64, "end_line": 101 }
+      ]
+    },
+    {
+      "id": "derecho_retiro",
+      "label": "Derecho de Retiro",
+      "sublabel": "cuota asignada a un trabajador",
+      "tag": "beneficios",
+      "row": 2,
+      "col": 1,
+      "sources": [
+        { "path": "backend/db.js", "line": 287, "end_line": 298 }
+      ]
+    },
+    {
+      "id": "jornada",
+      "label": "Jornada de Despacho",
+      "sublabel": "operativo planificado de entrega",
+      "tag": "operacion",
+      "row": 0,
+      "col": 2,
+      "sources": [
+        { "path": "backend/db.js", "line": 360, "end_line": 372 }
+      ]
+    },
+    {
+      "id": "sede",
+      "label": "Punto de Distribución",
+      "sublabel": "sede física de atención",
+      "tag": "operacion",
+      "row": 1,
+      "col": 2,
+      "sources": [
+        { "path": "backend/db.js", "line": 277, "end_line": 284 }
+      ]
+    },
+    {
+      "id": "entrega",
+      "label": "Entrega",
+      "sublabel": "retiro físico efectivo del combo",
+      "tag": "operacion",
+      "row": 2,
+      "col": 2,
+      "sources": [
+        { "path": "backend/db.js", "line": 301, "end_line": 315 }
+      ]
+    },
+    {
+      "id": "acta",
+      "label": "Acta Ministerial",
+      "sublabel": "cierre y certificación institucional",
+      "tag": "control",
+      "row": 0,
+      "col": 3,
+      "sources": [
+        { "path": "backend/db.js", "line": 464, "end_line": 485 }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "departamento_trabajador",
+      "from": "trabajador",
+      "to": "departamento",
+      "label": "pertenece a",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "derecho_trabajador",
+      "from": "derecho_retiro",
+      "to": "trabajador",
+      "label": "asignado a",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "derecho_combo",
+      "from": "derecho_retiro",
+      "to": "combo",
+      "label": "entrega",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "padron_jornada",
+      "from": "padron",
+      "to": "jornada",
+      "label": "rige en",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "jornada_combo",
+      "from": "jornada",
+      "to": "combo",
+      "label": "ofrece",
+      "fromCardinality": "many",
+      "toCardinality": "many",
+      "fromSide": "top",
+      "toSide": "top"
+    },
+    {
+      "id": "derecho_jornada",
+      "from": "derecho_retiro",
+      "to": "jornada",
+      "label": "emitido en",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "jornada_sede",
+      "from": "jornada",
+      "to": "sede",
+      "label": "se atiende en",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "entrega_derecho",
+      "from": "entrega",
+      "to": "derecho_retiro",
+      "label": "materializa",
+      "fromCardinality": "one",
+      "toCardinality": "one"
+    },
+    {
+      "id": "entrega_sede",
+      "from": "entrega",
+      "to": "sede",
+      "label": "ocurre en",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "acta_jornada",
+      "from": "acta",
+      "to": "jornada",
+      "label": "certifica",
+      "fromCardinality": "one",
+      "toCardinality": "one"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Nivel conceptual",
+      "items": [
+        "Responde qué entidades y relaciones existen, sin tipos SQL ni detalles de motor",
+        "Cada entidad representa un concepto institucional comprensible para RRHH y auditoría",
+        "Las cardinalidades expresan reglas de negocio, no restricciones físicas"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Reglas del negocio",
+      "items": [
+        "Un trabajador pertenece a un departamento y puede recibir múltiples derechos de retiro",
+        "Una jornada ofrece varios combos y es certificada por un acta ministerial",
+        "Un derecho de retiro se materializa en una única entrega física"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Cómo continuar",
+      "items": [
+        "El modelo lógico detalla tablas, columnas principales y claves PK/FK",
+        "El ERD físico muestra las 29 tablas reales con tipos SQL, índices y restricciones"
+      ]
+    }
+  ]
+}

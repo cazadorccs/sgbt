@@ -29,7 +29,26 @@ Este documento es el mapa de entrada del paquete documental de entrega. La docum
 | Sincronización multinodo | `sequence` | [sincronizacion-multinodo.html](diagrams/sincronizacion-multinodo.html) | [sincronizacion-multinodo.json](diagrams/sincronizacion-multinodo.json) | `backend/services/delivery_hydration.service.js`, `backend/services/cloud_sync.service.js`, `manual_dispatch.controller.js` |
 | Ciclo de vida de la entrega | `lifecycle` | [ciclo-vida-entrega.html](diagrams/ciclo-vida-entrega.html) | [ciclo-vida-entrega.json](diagrams/ciclo-vida-entrega.json) | `operador.controller.js`, `payroll.controller.js`, `db.js`, `campaigns.controller.js` |
 
-Diagramas disponibles en el mismo centro: C4 de contenedores, user journey con passkeys, ERD actualizado con las 29 tablas del esquema actual y distribución móvil PWA/TWA.
+Diagramas disponibles en el mismo centro: C4 de contenedores, user journey con passkeys y distribución móvil PWA/TWA.
+
+## Diagramas de base de datos (DER)
+
+| Nivel | Diagrama | Archivo HTML | Especificación JSON | Propósito |
+| :--- | :--- | :--- | :--- | :--- |
+| **Conceptual** | DER conceptual — “qué existe” | [modelo-conceptual-erd.html](diagrams/modelo-conceptual-erd.html) | [modelo-conceptual-erd.json](diagrams/modelo-conceptual-erd.json) | Entidades y relaciones de alto nivel sin tipos de datos ni detalles técnicos. |
+| **Lógico** | DER lógico — “cómo se organiza” | [modelo-logico-erd.html](diagrams/modelo-logico-erd.html) | [modelo-logico-erd.json](diagrams/modelo-logico-erd.json) | Tablas lógicas, columnas principales, PK/FK y cardinalidades 1:1, 1:N y N:M. |
+| **Físico** | DER físico — 29 tablas SQLite/Supabase | [modelo-datos-erd.html](diagrams/modelo-datos-erd.html) | [modelo-datos-erd.json](diagrams/modelo-datos-erd.json) | Tipos SQL exactos, índices, restricciones, trigger y dominios de persistencia. |
+
+### ¿Cómo leer un diagrama de base de datos?
+
+- **Entidades / tablas:** objetos o conceptos del sistema (`workers`, `combos`, `delivery_campaigns`, `deliveries`).
+- **PK (clave primaria):** identificador único de cada fila (`workers.id`, `combos.id`).
+- **FK (clave foránea):** referencia a otra tabla para mantener integridad referencial (`deliveries.worker_id → workers.id`, `deliveries.entitlement_id → daily_entitlements.id`).
+- **Cardinalidad:**
+  - **1:1** — una fila con una sola fila.
+  - **1:N** — una fila con muchas filas (`departments 1:N workers`).
+  - **N:M** — muchas filas con muchas filas mediante tabla puente (`delivery_campaigns N:M combos` vía `campaign_combos`).
+- **Notación Crow’s Foot / pata de gallo:** `|` uno, `O` cero u opcional, `<` muchos. El lado con la pata de gallo marca el extremo “muchos”.
 
 ## Manuales de entrega
 

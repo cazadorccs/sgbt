@@ -2578,6 +2578,29 @@
           </a>
         </div>
 
+        <div style="font-size:0.82rem; font-weight:800; color:var(--text-main); margin-bottom:0.6rem; display:flex; align-items:center; gap:0.4rem;">🗄️ Bases de datos — DER (conceptual, lógico y físico)</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(245px, 1fr)); gap:0.85rem; margin-bottom:0.85rem;">
+          <a href="/docs/diagrams/modelo-conceptual-erd.html" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem; display:flex; flex-direction:column; gap:0.35rem;">
+            <span style="font-size:0.66rem; font-weight:800; color:#b45309;">CONCEPTUAL</span>
+            <strong style="font-size:0.88rem; color:var(--text-main);">🧩 ¿Qué existe?</strong>
+            <span style="font-size:0.76rem; color:var(--text-dim);">Entidades y relaciones de alto nivel sin tipos SQL.</span>
+          </a>
+          <a href="/docs/diagrams/modelo-logico-erd.html" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem; display:flex; flex-direction:column; gap:0.35rem;">
+            <span style="font-size:0.66rem; font-weight:800; color:#0369a1;">LÓGICO</span>
+            <strong style="font-size:0.88rem; color:var(--text-main);">🧱 ¿Cómo se organiza?</strong>
+            <span style="font-size:0.76rem; color:var(--text-dim);">Tablas, PK/FK y cardinalidades 1:1, 1:N y N:M.</span>
+          </a>
+          <a href="/docs/diagrams/modelo-datos-erd.html" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem; display:flex; flex-direction:column; gap:0.35rem;">
+            <span style="font-size:0.66rem; font-weight:800; color:#047857;">FÍSICO · 29 TABLAS</span>
+            <strong style="font-size:0.88rem; color:var(--text-main);">🗃️ ¿Dónde y cómo se guarda?</strong>
+            <span style="font-size:0.76rem; color:var(--text-dim);">Tipos SQL, PK/FK/UK, índices, restricciones y trigger.</span>
+          </a>
+        </div>
+        <div style="background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-left:4px solid #059669; border-radius:10px; padding:0.75rem 0.9rem; font-size:0.75rem; color:var(--text-dim); margin-bottom:1.25rem; line-height:1.55;">
+          <strong style="color:var(--text-main);">📖 ¿Cómo leer un DER?</strong>
+          <strong>Entidades/tablas</strong> = objetos del sistema · <strong>PK</strong> = identificador único de fila · <strong>FK</strong> = referencia a otra tabla para integridad referencial · <strong>Cardinalidad:</strong> <code>1:1</code> una con una, <code>1:N</code> una con muchas, <code>N:M</code> muchas con muchas mediante tabla puente · <strong>Crow’s Foot:</strong> <code>|</code> uno, <code>O</code> opcional, <code>&lt;</code> muchos. <a href="/docs/index.html#der-guia" target="_blank" rel="noopener" style="color:#0369a1; font-weight:700; text-decoration:none;">Ver guía completa ↗</a>
+        </div>
+
         <div style="font-size:0.82rem; font-weight:800; color:var(--text-main); margin-bottom:0.6rem; display:flex; align-items:center; gap:0.4rem;">📘 Manuales y referencia técnica</div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(245px, 1fr)); gap:0.85rem;">
           <a href="/docs/manuals/MANUAL_INSTALACION.md" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem;"><strong style="font-size:0.86rem; color:var(--text-main);">🧰 Manual de instalación</strong><div style="font-size:0.76rem; color:var(--text-dim); margin-top:0.25rem;">Entorno, variables, SQLite, Supabase y despliegue.</div></a>
