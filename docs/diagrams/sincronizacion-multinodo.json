@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Sincronización multinodo de entregas",
+    "locale": "es",
+    "output": "docs/diagrams/sincronizacion-multinodo.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/cazadorccs/sgbt.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "fc635197cb27ff00932b025f479f384ae0be4d11"
+    }
+  },
+  "participants": [
+    {
+      "id": "op",
+      "type": "external",
+      "label": "Laptop operador",
+      "sublabel": "PWA /operador",
+      "sources": [
+        { "path": "public/operador.html", "line": 1302, "end_line": 1309 },
+        { "path": "backend/routes/operador.routes.js", "line": 18, "end_line": 24 }
+      ]
+    },
+    {
+      "id": "api_op",
+      "type": "backend",
+      "label": "API Operador",
+      "sublabel": "deliver / sync-batch",
+      "sources": [
+        { "path": "backend/controllers/operador.controller.js", "line": 331, "end_line": 368 },
+        { "path": "backend/controllers/operador.controller.js", "line": 451, "end_line": 476 }
+      ]
+    },
+    {
+      "id": "adm",
+      "type": "frontend",
+      "label": "Monitor /coseg",
+      "sublabel": "consulta contadores",
+      "sources": [
+        { "path": "backend/controllers/manual_dispatch.controller.js", "line": 608, "end_line": 635 }
+      ]
+    },
+    {
+      "id": "api_adm",
+      "type": "backend",
+      "label": "API /coseg",
+      "sublabel": "hidrata y resume",
+      "sources": [
+        { "path": "backend/controllers/manual_dispatch.controller.js", "line": 664, "end_line": 690 },
+        { "path": "backend/services/delivery_hydration.service.js", "line": 208, "end_line": 260 }
+      ]
+    },
+    {
+      "id": "sqlite",
+      "type": "database",
+      "label": "SQLite local",
+      "sublabel": "entitlements + deliveries",
+      "sources": [
+        { "path": "backend/db.js", "line": 24, "end_line": 28 },
+        { "path": "backend/services/delivery_hydration.service.js", "line": 128, "end_line": 200 }
+      ]
+    },
+    {
+      "id": "sb",
+      "type": "cloud",
+      "label": "Supabase Cloud",
+      "sublabel": "estado compartido",
+      "sources": [
+        { "path": "backend/services/cloud_sync.service.js", "line": 181, "end_line": 185 },
+        { "path": "backend/services/roster.service.js", "line": 133, "end_line": 150 }
+      ]
+    }
+  ],
+  "segments": [
+    { "from": 150, "to": 322, "label": "1. Entrega y respaldo en nube" },
+    { "from": 338, "to": 656, "label": "2. /coseg consulta e hidrata" },
+    { "from": 670, "to": 770, "label": "3. Reintento si falla la nube" }
+  ],
+  "messages": [
+    { "from": "op", "to": "api_op", "y": 180, "label": "POST /operador/deliver", "variant": "emphasis" },
+    { "from": "api_op", "to": "sqlite", "y": 220, "label": "INSERT deliveries + status claimed", "variant": "emphasis" },
+    { "from": "api_op", "to": "sb", "y": 262, "label": "await persistDeliveries(valid_date, campaign_id)", "variant": "emphasis" },
+    { "from": "api_op", "to": "op", "y": 304, "label": "200 + delivered_items", "variant": "return" },
+    { "from": "adm", "to": "api_adm", "y": 360, "label": "GET /manual-dispatch/today-summary", "variant": "default" },
+    { "from": "api_adm", "to": "sb", "y": 400, "label": "fetch deliveries del periodo", "variant": "default" },
+    { "from": "sb", "to": "api_adm", "y": 440, "label": "lote de entregas remotas", "variant": "return" },
+    { "from": "api_adm", "to": "sb", "y": 480, "label": "fetch entitlements faltantes por id", "variant": "default" },
+    { "from": "sb", "to": "api_adm", "y": 520, "label": "filas daily_entitlements", "variant": "return" },
+    { "from": "api_adm", "to": "sqlite", "y": 560, "label": "hidrata entitlements y resuelve clave natural", "variant": "emphasis" },
+    { "from": "api_adm", "to": "sqlite", "y": 600, "label": "INSERT deliveries + claimed por ID local", "variant": "emphasis" },
+    { "from": "api_adm", "to": "adm", "y": 640, "label": "stats + recent_deliveries", "variant": "return" },
+    { "from": "api_adm", "to": "adm", "y": 690, "label": "cloud_sync_warning si falla Supabase", "variant": "dashed" },
+    { "from": "adm", "to": "api_adm", "y": 735, "label": "reintento automático de contadores", "variant": "dashed" }
+  ],
+  "activations": [
+    { "participant": "api_op", "from": 170, "to": 314, "type": "backend" },
+    { "participant": "sqlite", "from": 212, "to": 610, "type": "database" },
+    { "participant": "sb", "from": 252, "to": 532, "type": "cloud" },
+    { "participant": "adm", "from": 350, "to": 748, "type": "frontend" },
+    { "participant": "api_adm", "from": 350, "to": 700, "type": "backend" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Persistencia primero",
+      "items": [
+        "El operador escribe SQLite local y luego espera persistDeliveries hacia Supabase",
+        "El payload cloud incluye valid_date, campaign_id, sede y operador",
+        "La respuesta informa cloud_persisted para diagnosticar el respaldo"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Hidratación tolerante",
+      "items": [
+        "Cada instancia consulta entregas del periodo desde Supabase",
+        "hydrateRemoteDeliveries solicita solo entitlements remotos ausentes localmente",
+        "Si los IDs difieren, se resuelve la asignación por worker + combo + fecha + campaña"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Reconciliación del monitor",
+      "items": [
+        "Una fila remota inválida no aborta el lote completo",
+        "today-summary devuelve cloud_sync_warning y el frontend reintenta",
+        "El mismo contenido se refleja en todas las laptops que consultan /coseg"
+      ]
+    }
+  ]
+}

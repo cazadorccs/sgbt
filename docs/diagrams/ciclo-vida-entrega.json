@@ -1,0 +1,296 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Ciclo de vida de una asignación y su entrega",
+    "locale": "es",
+    "output": "docs/diagrams/ciclo-vida-entrega.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/cazadorccs/sgbt.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "fc635197cb27ff00932b025f479f384ae0be4d11"
+    }
+  },
+  "mainPath": [
+    "generado",
+    "pendiente",
+    "registrado",
+    "reclamado",
+    "sincronizado"
+  ],
+  "states": [
+    {
+      "id": "generado",
+      "type": "start",
+      "label": "Generado",
+      "sublabel": "entitlement pending",
+      "tag": "entitlement",
+      "step": "01",
+      "sources": [
+        {
+          "path": "backend/controllers/payroll.controller.js",
+          "line": 723,
+          "end_line": 753
+        },
+        {
+          "path": "backend/controllers/manual_dispatch.controller.js",
+          "line": 1108,
+          "end_line": 1140
+        }
+      ]
+    },
+    {
+      "id": "pendiente",
+      "type": "waiting",
+      "label": "Pendiente",
+      "sublabel": "disponible pago/retiro",
+      "tag": "status = pending",
+      "step": "02",
+      "sources": [
+        {
+          "path": "backend/controllers/operador.controller.js",
+          "line": 109,
+          "end_line": 146
+        },
+        {
+          "path": "backend/controllers/manual_dispatch.controller.js",
+          "line": 228,
+          "end_line": 306
+        }
+      ]
+    },
+    {
+      "id": "registrado",
+      "type": "active",
+      "label": "Registrada",
+      "sublabel": "INSERT deliveries",
+      "tag": "transacción local",
+      "step": "03",
+      "sources": [
+        {
+          "path": "backend/controllers/operador.controller.js",
+          "line": 371,
+          "end_line": 433
+        },
+        {
+          "path": "backend/controllers/manual_dispatch.controller.js",
+          "line": 313,
+          "end_line": 369
+        }
+      ]
+    },
+    {
+      "id": "reclamado",
+      "type": "success",
+      "label": "Reclamado",
+      "sublabel": "claimed local",
+      "tag": "status = claimed",
+      "step": "04",
+      "sources": [
+        {
+          "path": "backend/controllers/operador.controller.js",
+          "line": 384,
+          "end_line": 388
+        },
+        {
+          "path": "backend/db.js",
+          "line": 336,
+          "end_line": 342
+        }
+      ]
+    },
+    {
+      "id": "sincronizado",
+      "type": "success",
+      "label": "Sincronizado",
+      "sublabel": "respaldo cloud OK",
+      "tag": "estado compartido",
+      "step": "05",
+      "sources": [
+        {
+          "path": "backend/controllers/operador.controller.js",
+          "line": 451,
+          "end_line": 476
+        },
+        {
+          "path": "backend/services/cloud_sync.service.js",
+          "line": 181,
+          "end_line": 185
+        }
+      ]
+    },
+    {
+      "id": "cola_offline",
+      "type": "waiting",
+      "label": "Cola offline",
+      "sublabel": "IndexedDB pendiente",
+      "tag": "PWA sin red",
+      "sources": [
+        {
+          "path": "public/operador.html",
+          "line": 803,
+          "end_line": 834
+        },
+        {
+          "path": "backend/controllers/operador.controller.js",
+          "line": 545,
+          "end_line": 590
+        }
+      ]
+    },
+    {
+      "id": "error_nube",
+      "type": "failure",
+      "label": "Nube pendiente",
+      "sublabel": "outbox reintenta",
+      "tag": "reintentable",
+      "sources": [
+        {
+          "path": "backend/services/cloud_sync.service.js",
+          "line": 293,
+          "end_line": 297
+        },
+        {
+          "path": "backend/services/outbox.service.js",
+          "line": 11,
+          "end_line": 24
+        }
+      ]
+    },
+    {
+      "id": "expirado",
+      "type": "failure",
+      "label": "Expirado",
+      "sublabel": "combo retirado",
+      "tag": "terminal",
+      "sources": [
+        {
+          "path": "backend/controllers/campaigns.controller.js",
+          "line": 763,
+          "end_line": 773
+        }
+      ]
+    },
+    {
+      "id": "duplicado",
+      "type": "failure",
+      "label": "Duplicado",
+      "sublabel": "bloqueo ?nico",
+      "tag": "terminal",
+      "sources": [
+        {
+          "path": "backend/db.js",
+          "line": 317,
+          "end_line": 321
+        },
+        {
+          "path": "backend/controllers/operador.controller.js",
+          "line": 470,
+          "end_line": 478
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "id": "generado-pendiente",
+      "from": "generado",
+      "to": "pendiente",
+      "label": "publicar"
+    },
+    {
+      "id": "pendiente-registrado",
+      "from": "pendiente",
+      "to": "registrado",
+      "label": "aprobar",
+      "variant": "emphasis"
+    },
+    {
+      "id": "registrado-reclamado",
+      "from": "registrado",
+      "to": "reclamado",
+      "label": "claimed",
+      "variant": "emphasis"
+    },
+    {
+      "id": "reclamado-sincronizado",
+      "from": "reclamado",
+      "to": "sincronizado",
+      "label": "respaldo OK",
+      "variant": "emphasis"
+    },
+    {
+      "id": "pendiente-cola",
+      "from": "pendiente",
+      "to": "cola_offline",
+      "label": "sin red",
+      "variant": "dashed"
+    },
+    {
+      "id": "cola-registrado",
+      "from": "cola_offline",
+      "to": "registrado",
+      "label": "sync-batch",
+      "variant": "dashed"
+    },
+    {
+      "id": "registrado-error-nube",
+      "from": "registrado",
+      "to": "error_nube",
+      "label": "falla nube",
+      "variant": "security"
+    },
+    {
+      "id": "error-nube-sincronizado",
+      "from": "error_nube",
+      "to": "sincronizado",
+      "label": "reintento",
+      "variant": "dashed"
+    },
+    {
+      "id": "pendiente-expirado",
+      "from": "pendiente",
+      "to": "expirado",
+      "label": "combo retirado",
+      "variant": "security"
+    },
+    {
+      "id": "reclamado-duplicado",
+      "from": "reclamado",
+      "to": "duplicado",
+      "label": "nuevo intento",
+      "variant": "security"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Estados persistentes",
+      "items": [
+        "daily_entitlements usa pending, claimed y expired",
+        "La entrega física queda registrada en deliveries",
+        "idx_unique_daily_claim bloquea una segunda entrega del mismo derecho"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Rutas de contingencia",
+      "items": [
+        "Sin conexión la PWA encola la entrega y la sincroniza después con sync-batch",
+        "Si falla Supabase, la entrega local permanece y el respaldo se reintenta",
+        "La hidratación puede marcar claimed una asignación restaurada desde la nube"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Cierres no exitosos",
+      "items": [
+        "Retirar un combo de la jornada elimina pendientes o los expira si tienen entregas asociadas",
+        "Un intento repetido contra una asignación ya reclamada se rechaza",
+        "Las rutas cloud pendientes son reintentables, no terminales"
+      ]
+    }
+  ]
+}

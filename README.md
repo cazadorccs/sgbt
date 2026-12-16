@@ -105,6 +105,15 @@ La plataforma resuelve el desafío crítico de la **operación en sótanos, alma
 
 ---
 
+## 📚 Documentación de Entrega
+
+- **Centro documental:** [`docs/index.html`](docs/index.html) (también accesible desde la subpestaña **📚 Documentación** del panel `/coseg`).
+- **Diagramas Archify:** arquitectura general, flujo de entrega del operador, sincronización multinodo y ciclo de vida de la entrega en [`docs/diagrams/`](docs/diagrams/README.md).
+- **Manuales:** instalación, administrador, operador, soporte y seguridad en [`docs/manuals/`](docs/manuals/).
+- **Índice y aceptación:** [`docs/INDICE_DOCUMENTACION.md`](docs/INDICE_DOCUMENTACION.md) y [`docs/ACEPTACION_ENTREGA.md`](docs/ACEPTACION_ENTREGA.md).
+
+---
+
 ## 🧱 Estructura del Proyecto (Arquitectura Modular v5.0)
 
 ```text

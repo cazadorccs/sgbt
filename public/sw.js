@@ -3,7 +3,7 @@
 // Garantiza funcionamiento al 100% en sótanos y almacenes sin señal celular
 // ============================================================================
 
-const CACHE_NAME = 'mippci-bienestar-v5.4-stale-while-revalidate';
+const CACHE_NAME = 'mippci-bienestar-v5.5-stale-while-revalidate';
 const STATIC_ASSETS = [
   '/',
   '/coseg',

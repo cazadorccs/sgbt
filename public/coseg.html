@@ -1072,6 +1072,10 @@
             <span>⚖️ Monitor & Auditoría Ministerial</span>
             <span id="badgeCensusLockStatus" style="background: #10b981; color: white; font-size: 0.65rem; padding: 2px 6px; border-radius: 9999px; margin-left: 4px; font-weight: 700;">Abierto</span>
           </button>
+          <button class="portal-subtab" data-subtab="subtab-documentation" id="tabBtnDocumentation">
+            <svg class="icon-svg icon-sm" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+            <span>📚 Documentación</span>
+          </button>
         </div>
         <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
           <button id="btnResetDeliveriesToZero" class="btn btn-outline" style="font-size: 0.8rem; border-color: #fca5a5; color: #dc2626;" title="Reiniciar las entregas a 0 para iniciar jornada limpia">
@@ -2532,6 +2536,59 @@
           </div>
         </div>
 
+      </div>
+
+      <!-- SUBTAB: DOCUMENTACIÓN DEL SISTEMA -->
+      <div id="subtab-documentation" class="portal-content-block" style="display: none;">
+        <div style="background: linear-gradient(135deg, #0c4a6e, #0284c7); border-radius: 14px; padding: 1.25rem 1.5rem; color: #fff; margin-bottom: 1.25rem; box-shadow: 0 8px 24px rgba(2, 132, 199, 0.22); border: 1px solid rgba(255,255,255,0.15);">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap;">
+            <div>
+              <div style="font-size:0.72rem; text-transform:uppercase; letter-spacing:0.08em; opacity:0.85; font-weight:700;">Paquete documental de entrega · SGBT MIPPCI</div>
+              <h3 style="font-size:1.3rem; font-weight:800; margin:0.35rem 0 0.2rem;">📚 Documentación del Sistema</h3>
+              <p style="font-size:0.82rem; opacity:0.92; margin:0; max-width:720px;">Manuales de operación, arquitectura, diagramas interactivos Archify, diccionario de datos y referencia API del sistema.</p>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <a href="/docs/index.html" target="_blank" rel="noopener" class="btn" style="background:#fff; color:#0369a1; font-size:0.8rem; font-weight:800; text-decoration:none; display:inline-flex; align-items:center; gap:0.35rem;">Abrir Centro Documental ↗</a>
+              <a href="/api/v1/docs" target="_blank" rel="noopener" class="btn" style="background:rgba(255,255,255,0.18); color:#fff; border:1px solid rgba(255,255,255,0.35); font-size:0.8rem; font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:0.35rem;">API Swagger ↗</a>
+            </div>
+          </div>
+        </div>
+
+        <div style="font-size:0.82rem; font-weight:800; color:var(--text-main); margin-bottom:0.6rem; display:flex; align-items:center; gap:0.4rem;">🧭 Diagramas interactivos Archify</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(245px, 1fr)); gap:0.85rem; margin-bottom:1.25rem;">
+          <a href="/docs/diagrams/arquitectura-general.html" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem; display:flex; flex-direction:column; gap:0.35rem;">
+            <span style="font-size:0.66rem; font-weight:800; color:#0369a1;">ARCHITECTURE</span>
+            <strong style="font-size:0.88rem; color:var(--text-main);">🏛️ Arquitectura general SGBT</strong>
+            <span style="font-size:0.76rem; color:var(--text-dim);">Frontends, API Express, SQLite local, hidratación y Supabase.</span>
+          </a>
+          <a href="/docs/diagrams/flujo-entrega-operador.html" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem; display:flex; flex-direction:column; gap:0.35rem;">
+            <span style="font-size:0.66rem; font-weight:800; color:#b45309;">WORKFLOW</span>
+            <strong style="font-size:0.88rem; color:var(--text-main);">🖥️ Flujo de entrega del operador</strong>
+            <span style="font-size:0.76rem; color:var(--text-dim);">Cédula, jornada activa, entitlements, entrega y refresco.</span>
+          </a>
+          <a href="/docs/diagrams/sincronizacion-multinodo.html" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem; display:flex; flex-direction:column; gap:0.35rem;">
+            <span style="font-size:0.66rem; font-weight:800; color:#0369a1;">SEQUENCE</span>
+            <strong style="font-size:0.88rem; color:var(--text-main);">🔄 Sincronización multinodo</strong>
+            <span style="font-size:0.76rem; color:var(--text-dim);">Respaldo cloud, hidratación y actualización en /coseg.</span>
+          </a>
+          <a href="/docs/diagrams/ciclo-vida-entrega.html" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem; display:flex; flex-direction:column; gap:0.35rem;">
+            <span style="font-size:0.66rem; font-weight:800; color:#047857;">LIFECYCLE</span>
+            <strong style="font-size:0.88rem; color:var(--text-main);">🏷️ Ciclo de vida de la entrega</strong>
+            <span style="font-size:0.76rem; color:var(--text-dim);">pending, claimed, respaldo pendiente, offline y duplicados.</span>
+          </a>
+        </div>
+
+        <div style="font-size:0.82rem; font-weight:800; color:var(--text-main); margin-bottom:0.6rem; display:flex; align-items:center; gap:0.4rem;">📘 Manuales y referencia técnica</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(245px, 1fr)); gap:0.85rem;">
+          <a href="/docs/manuals/MANUAL_INSTALACION.md" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem;"><strong style="font-size:0.86rem; color:var(--text-main);">🧰 Manual de instalación</strong><div style="font-size:0.76rem; color:var(--text-dim); margin-top:0.25rem;">Entorno, variables, SQLite, Supabase y despliegue.</div></a>
+          <a href="/docs/manuals/MANUAL_ADMINISTRADOR.md" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem;"><strong style="font-size:0.86rem; color:var(--text-main);">🏛️ Manual del administrador</strong><div style="font-size:0.76rem; color:var(--text-dim); margin-top:0.25rem;">Jornadas, combos, padrón Excel y auditoría.</div></a>
+          <a href="/docs/manuals/MANUAL_OPERADOR.md" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem;"><strong style="font-size:0.86rem; color:var(--text-main);">🧾 Manual del operador</strong><div style="font-size:0.76rem; color:var(--text-dim); margin-top:0.25rem;">Búsqueda, aprobación, offline y sync-batch.</div></a>
+          <a href="/docs/manuals/MANUAL_SOPORTE.md" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem;"><strong style="font-size:0.86rem; color:var(--text-main);">🛠️ Manual de soporte</strong><div style="font-size:0.76rem; color:var(--text-dim); margin-top:0.25rem;">Contadores, sincronización, caché PWA y runbook.</div></a>
+          <a href="/docs/manuals/MANUAL_SEGURIDAD.md" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem;"><strong style="font-size:0.86rem; color:var(--text-main);">🛡️ Manual de seguridad</strong><div style="font-size:0.76rem; color:var(--text-dim); margin-top:0.25rem;">Roles, passkeys, MFA, auditoría y secretos.</div></a>
+          <a href="/docs/07_DICCIONARIO_DE_DATOS.md" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem;"><strong style="font-size:0.86rem; color:var(--text-main);">🗃️ Diccionario de datos</strong><div style="font-size:0.76rem; color:var(--text-dim); margin-top:0.25rem;">29 tablas, columnas, índices y trigger.</div></a>
+          <a href="/docs/ACEPTACION_ENTREGA.md" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem;"><strong style="font-size:0.86rem; color:var(--text-main);">✅ Acta de aceptación</strong><div style="font-size:0.76rem; color:var(--text-dim); margin-top:0.25rem;">Checklist de verificación y firmas de entrega.</div></a>
+          <a href="/docs/INDICE_DOCUMENTACION.md" target="_blank" rel="noopener" style="text-decoration:none; color:inherit; background:var(--bg-surface-card); border:1px solid var(--border-subtle); border-radius:12px; padding:0.95rem;"><strong style="font-size:0.86rem; color:var(--text-main);">🗺️ Índice de documentación</strong><div style="font-size:0.76rem; color:var(--text-dim); margin-top:0.25rem;">Mapa documental completo y estado actual.</div></a>
+        </div>
       </div>
 
     </section>

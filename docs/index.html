@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Centro de Documentación — SGBT MIPPCI</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --primary: #0284c7;
+      --primary-dark: #0369a1;
+      --border: #e2e8f0;
+      --emerald: #059669;
+      --amber: #d97706;
+      --shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: linear-gradient(180deg, #e0f2fe 0, var(--bg) 260px);
+      color: var(--ink);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 1.25rem; }
+    header.hero {
+      background: linear-gradient(135deg, #0c4a6e, #0284c7);
+      color: #fff;
+      border-radius: 18px;
+      padding: 1.6rem 1.75rem;
+      box-shadow: var(--shadow);
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 1.25rem;
+    }
+    .eyebrow { font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 800; opacity: 0.82; }
+    h1 { font-size: clamp(1.35rem, 3vw, 1.85rem); margin-top: 0.25rem; font-weight: 800; }
+    .hero p { font-size: 0.87rem; opacity: 0.92; margin-top: 0.35rem; max-width: 680px; }
+    .hero-actions { display: flex; gap: 0.55rem; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 0.45rem;
+      padding: 0.55rem 0.9rem; border-radius: 9px; text-decoration: none;
+      font-size: 0.8rem; font-weight: 700; border: 1px solid transparent;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-light { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.35); }
+    .btn-solid { background: #fff; color: var(--primary-dark); }
+    .section { margin: 1.35rem 0; }
+    .section-head { display: flex; justify-content: space-between; align-items: end; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+    .section-head h2 { font-size: 1.02rem; font-weight: 800; display: flex; align-items: center; gap: 0.45rem; }
+    .section-head span { font-size: 0.76rem; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 0.85rem; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 13px;
+      padding: 1rem; box-shadow: 0 4px 16px rgba(15,23,42,0.04);
+      display: flex; flex-direction: column; gap: 0.45rem; text-decoration: none; color: inherit;
+      transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    a.card:hover { border-color: #7dd3fc; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(2,132,199,0.12); }
+    .card-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .icon {
+      width: 38px; height: 38px; border-radius: 10px; display: inline-flex;
+      align-items: center; justify-content: center; font-size: 1.15rem;
+      background: #e0f2fe; color: var(--primary-dark);
+    }
+    .badge {
+      font-size: 0.64rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
+      border-radius: 999px; padding: 0.16rem 0.45rem; background: #f0f9ff; color: var(--primary-dark); border: 1px solid #bae6fd;
+    }
+    .badge.arch { background: #ecfdf5; color: var(--emerald); border-color: #a7f3d0; }
+    .badge.flow { background: #fffbeb; color: var(--amber); border-color: #fde68a; }
+    .card h3 { font-size: 0.9rem; font-weight: 800; line-height: 1.3; }
+    .card p { font-size: 0.76rem; color: var(--muted); flex: 1; }
+    .card .links { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.2rem; }
+    .chip {
+      font-size: 0.68rem; font-weight: 700; text-decoration: none; color: var(--primary-dark);
+      background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 6px; padding: 0.2rem 0.45rem;
+    }
+    .chip:hover { background: #e0f2fe; }
+    .note {
+      background: #fff; border: 1px solid var(--border); border-left: 4px solid var(--primary);
+      border-radius: 11px; padding: 0.85rem 1rem; font-size: 0.78rem; color: #475569;
+      box-shadow: 0 4px 16px rgba(15,23,42,0.04);
+    }
+    footer { text-align: center; font-size: 0.72rem; color: var(--muted); padding: 1.5rem 0 0.75rem; }
+    @media (max-width: 640px) { .wrap { padding: 0.75rem; } header.hero { padding: 1.2rem; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div>
+        <div class="eyebrow">República Bolivariana de Venezuela · MIPPCI</div>
+        <h1>📚 Centro de Documentación SGBT</h1>
+        <p>Paquete de entrega: arquitectura, flujos operativos, sincronización multinodo, manuales y referencia técnica del Sistema de Gestión de Beneficios para los Trabajadores.</p>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-solid" href="/coseg">↩ Volver al panel</a>
+        <a class="btn btn-light" href="/api/v1/docs" target="_blank" rel="noopener">🔌 API Swagger</a>
+      </div>
+    </header>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>🧭 Diagramas interactivos Archify</h2>
+        <span>Verificados contra código fuente · abrir en pestaña nueva</span>
+      </div>
+      <div class="grid">
+        <div class="card">
+          <div class="card-top">
+            <span class="icon">🏛️</span>
+            <span class="badge arch">Architecture</span>
+          </div>
+          <h3>Arquitectura general SGBT</h3>
+          <p>Frontends, API Express, SQLite local, servicio de hidratación y Supabase como estado compartido multinodo.</p>
+          <div class="links">
+            <a class="chip" href="diagrams/arquitectura-general.html" target="_blank" rel="noopener">Abrir diagrama ↗</a>
+            <a class="chip" href="diagrams/arquitectura-general.json" target="_blank" rel="noopener">Especificación JSON</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="icon">🖥️</span>
+            <span class="badge flow">Workflow</span>
+          </div>
+          <h3>Flujo de entrega del operador</h3>
+          <p>Consulta por cédula, resolución de jornada y padrón, entitlements pendientes, registro atómico y refresco de contadores.</p>
+          <div class="links">
+            <a class="chip" href="diagrams/flujo-entrega-operador.html" target="_blank" rel="noopener">Abrir diagrama ↗</a>
+            <a class="chip" href="diagrams/flujo-entrega-operador.json" target="_blank" rel="noopener">Especificación JSON</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="icon">🔄</span>
+            <span class="badge arch">Sequence</span>
+          </div>
+          <h3>Sincronización multinodo</h3>
+          <p>Respaldo hacia Supabase, consulta desde /coseg, hidratación de asignaciones por ID o clave natural y reintento de contadores.</p>
+          <div class="links">
+            <a class="chip" href="diagrams/sincronizacion-multinodo.html" target="_blank" rel="noopener">Abrir diagrama ↗</a>
+            <a class="chip" href="diagrams/sincronizacion-multinodo.json" target="_blank" rel="noopener">Especificación JSON</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="icon">🏷️</span>
+            <span class="badge flow">Lifecycle</span>
+          </div>
+          <h3>Ciclo de vida de la entrega</h3>
+          <p>Estados pending, claimed, respaldo cloud pendiente, sincronizado, cola offline, expirado y bloqueo de duplicados.</p>
+          <div class="links">
+            <a class="chip" href="diagrams/ciclo-vida-entrega.html" target="_blank" rel="noopener">Abrir diagrama ↗</a>
+            <a class="chip" href="diagrams/ciclo-vida-entrega.json" target="_blank" rel="noopener">Especificación JSON</a>
+          </div>
+        </div>
+      </div>
+      <div class="note" style="margin-top:0.85rem;">
+        📐 Diagramas previos disponibles en el <a href="diagrams/index.html" target="_blank" rel="noopener" style="color:var(--primary-dark);font-weight:700;">Centro de Diagramas Archify</a>: C4 de contenedores, user journey con passkeys, modelo ERD base y distribución móvil PWA/TWA.
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>📘 Manuales de entrega</h2>
+        <span>Operación, soporte y seguridad</span>
+      </div>
+      <div class="grid">
+        <a class="card" href="manuals/MANUAL_INSTALACION.md" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">🧰</span><span class="badge">Instalación</span></div>
+          <h3>Manual de instalación y despliegue</h3>
+          <p>Requisitos, variables de entorno, SQLite, Supabase, migraciones, arranque y verificación de producción.</p>
+        </a>
+        <a class="card" href="manuals/MANUAL_ADMINISTRADOR.md" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">🏛️</span><span class="badge">Administración</span></div>
+          <h3>Manual del administrador</h3>
+          <p>Panel /coseg, combos, jornadas, gestión de combos por jornada, auditoría e importación del padrón Excel.</p>
+        </a>
+        <a class="card" href="manuals/MANUAL_OPERADOR.md" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">🧾</span><span class="badge">Operación</span></div>
+          <h3>Manual del operador</h3>
+          <p>Consulta por cédula, aprobación de entrega, reglas anti-duplicado, cola offline y sync-batch.</p>
+        </a>
+        <a class="card" href="manuals/MANUAL_SOPORTE.md" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">🛠️</span><span class="badge flow">Soporte</span></div>
+          <h3>Manual de soporte y runbook</h3>
+          <p>Diagnóstico de contadores, avisos de sincronización, caché PWA, instancias, recuperación segura y logs.</p>
+        </a>
+        <a class="card" href="manuals/MANUAL_SEGURIDAD.md" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">🛡️</span><span class="badge arch">Seguridad</span></div>
+          <h3>Manual de seguridad</h3>
+          <p>Roles, passkeys, MFA, NFC, huella, idempotencia, auditoría Merkle y protección de operaciones destructivas.</p>
+        </a>
+        <a class="card" href="ACEPTACION_ENTREGA.md" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">✅</span><span class="badge arch">Aceptación</span></div>
+          <h3>Acta y checklist de aceptación</h3>
+          <p>Criterios funcionales, verificaciones mínimas, observaciones y firmas para el cierre de entrega.</p>
+        </a>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>📚 Referencia técnica</h2>
+        <span>Contratos y fuentes canónicas</span>
+      </div>
+      <div class="grid">
+        <a class="card" href="INDICE_DOCUMENTACION.md" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">🗺️</span><span class="badge">Mapa</span></div>
+          <h3>Índice de documentación</h3>
+          <p>Mapa de roles documentales, estado actual e historia reciente del sistema.</p>
+        </a>
+        <a class="card" href="07_DICCIONARIO_DE_DATOS.md" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">🗃️</span><span class="badge">Datos</span></div>
+          <h3>Diccionario de datos</h3>
+          <p>29 tablas reales con columnas, tipos, claves, índices, trigger y notas de sincronización.</p>
+        </a>
+        <a class="card" href="03_ESQUEMA_BASE_DATOS_Y_MODELO.md" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">🔗</span><span class="badge">Modelo</span></div>
+          <h3>Esquema y modelo relacional</h3>
+          <p>Dominios funcionales, integridad referencial y relación con el ERD interactivo.</p>
+        </a>
+        <a class="card" href="adr/README.md" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">📜</span><span class="badge">Historia</span></div>
+          <h3>Decisiones de arquitectura (ADR)</h3>
+          <p>Índice de decisiones estructurales, seguridad, persistencia y escalado horizontal.</p>
+        </a>
+        <a class="card" href="openapi.yaml" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">🔌</span><span class="badge">API</span></div>
+          <h3>Contrato OpenAPI 3.1</h3>
+          <p>Especificación descargable de la API REST bajo /api/v1.</p>
+        </a>
+        <a class="card" href="/api/v1/docs" target="_blank" rel="noopener">
+          <div class="card-top"><span class="icon">🧪</span><span class="badge arch">Swagger</span></div>
+          <h3>Explorador interactivo de API</h3>
+          <p>Swagger UI servido por el backend para probar y consultar endpoints.</p>
+        </a>
+      </div>
+    </section>
+
+    <footer>
+      SGBT · MIPPCI · Paquete documental de entrega · Generado para consulta desde el panel principal.
+    </footer>
+  </div>
+</body>
+</html>

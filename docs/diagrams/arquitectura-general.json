@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Arquitectura general SGBT — despacho y sincronización",
+    "locale": "es",
+    "output": "docs/diagrams/arquitectura-general.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/cazadorccs/sgbt.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "fc635197cb27ff00932b025f479f384ae0be4d11"
+    }
+  },
+  "components": [
+    {
+      "id": "actor_operador",
+      "type": "external",
+      "label": "Operador de mesa",
+      "sublabel": "cédula / huella / aprobación",
+      "pos": [40, 54],
+      "size": [130, 64],
+      "sources": [
+        { "path": "backend/routes/operador.routes.js", "line": 11, "end_line": 24 }
+      ]
+    },
+    {
+      "id": "actor_admin",
+      "type": "external",
+      "label": "Administrador / RRHH",
+      "sublabel": "jornadas, padrón y auditoría",
+      "pos": [40, 244],
+      "size": [130, 64],
+      "sources": [
+        { "path": "backend/routes/admin.routes.js", "line": 12, "end_line": 39 }
+      ]
+    },
+    {
+      "id": "pwa_operador",
+      "type": "frontend",
+      "label": "Puesto Operador",
+      "sublabel": "/operador · cola offline IndexedDB",
+      "pos": [210, 54],
+      "size": [165, 64],
+      "sources": [
+        { "path": "public/operador.html", "line": 480, "end_line": 494 },
+        { "path": "public/operador.html", "line": 803, "end_line": 834 },
+        { "path": "public/operador.html", "line": 1302, "end_line": 1309 }
+      ]
+    },
+    {
+      "id": "pwa_admin",
+      "type": "frontend",
+      "label": "Consola Administrativa",
+      "sublabel": "/coseg · panel, jornadas y auditoría",
+      "pos": [210, 244],
+      "size": [165, 64],
+      "sources": [
+        { "path": "backend/server.js", "line": 83, "end_line": 100 },
+        { "path": "public/index.html", "line": 1035, "end_line": 1094 }
+      ]
+    },
+    {
+      "id": "api_express",
+      "type": "backend",
+      "label": "API REST Express",
+      "sublabel": "rutas modulares /api/v1 · RBAC · idempotencia",
+      "pos": [425, 150],
+      "size": [180, 78],
+      "sources": [
+        { "path": "backend/routes/index.js", "line": 24, "end_line": 39 },
+        { "path": "backend/server.js", "line": 10, "end_line": 20 }
+      ]
+    },
+    {
+      "id": "sqlite",
+      "type": "database",
+      "label": "SQLite local",
+      "sublabel": "workers · entitlements · deliveries · rosters",
+      "pos": [690, 54],
+      "size": [185, 68],
+      "sources": [
+        { "path": "backend/db.js", "line": 24, "end_line": 28 },
+        { "path": "backend/db.js", "line": 174, "end_line": 185 }
+      ]
+    },
+    {
+      "id": "sync_service",
+      "type": "backend",
+      "label": "Sync e Hidratación",
+      "sublabel": "cloud_sync · delivery_hydration · roster sync",
+      "pos": [690, 244],
+      "size": [185, 68],
+      "sources": [
+        { "path": "backend/services/delivery_hydration.service.js", "line": 18, "end_line": 18 },
+        { "path": "backend/services/delivery_hydration.service.js", "line": 95, "end_line": 95 },
+        { "path": "backend/services/cloud_sync.service.js", "line": 181, "end_line": 181 }
+      ]
+    },
+    {
+      "id": "supabase",
+      "type": "cloud",
+      "label": "Supabase PostgreSQL",
+      "sublabel": "estado compartido multinodo y almacenes cloud",
+      "pos": [945, 244],
+      "size": [190, 68],
+      "sources": [
+        { "path": "backend/services/roster.service.js", "line": 133, "end_line": 150 },
+        { "path": "backend/supabase_schema.sql", "line": 135, "end_line": 150 }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Dispositivos / navegador (PWA)",
+      "wraps": ["pwa_operador", "pwa_admin"]
+    },
+    {
+      "kind": "region",
+      "label": "Servidor Node.js / Express",
+      "wraps": ["api_express", "sqlite", "sync_service"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "operador-front",
+      "from": "actor_operador",
+      "to": "pwa_operador",
+      "label": "cédula / huella",
+      "variant": "emphasis"
+    },
+    {
+      "id": "admin-front",
+      "from": "actor_admin",
+      "to": "pwa_admin",
+      "label": "gestión y auditoría",
+      "variant": "emphasis"
+    },
+    {
+      "id": "operador-api",
+      "from": "pwa_operador",
+      "to": "api_express",
+      "label": "HTTPS /api/v1/operador",
+      "variant": "emphasis"
+    },
+    {
+      "id": "admin-api",
+      "from": "pwa_admin",
+      "to": "api_express",
+      "label": "HTTPS /api/v1/admin",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-db",
+      "from": "api_express",
+      "to": "sqlite",
+      "label": "transacción local",
+      "variant": "default"
+    },
+    {
+      "id": "api-sync",
+      "from": "api_express",
+      "to": "sync_service",
+      "label": "persistDeliveries / hidratación",
+      "variant": "default"
+    },
+    {
+      "id": "sync-db",
+      "from": "sync_service",
+      "to": "sqlite",
+      "label": "hidrata y marca claimed",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "sync-cloud",
+      "from": "sync_service",
+      "to": "supabase",
+      "label": "REST upsert / fetch",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Flujo principal",
+      "items": [
+        "Operador y administrador usan frontends distintos sobre la misma API Express",
+        "La transacción de entrega se confirma primero en SQLite local",
+        "El respaldo y la hidratación mantienen Supabase como estado compartido"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Persistencia multinodo",
+      "items": [
+        "SQLite conserva workers, entitlements, deliveries y rosters por instancia",
+        "delivery_hydration restaura asignaciones y entregas remotas faltantes",
+        "Supabase almacena además el snapshot de padrones activos y jornadas"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Límites de confianza",
+      "items": [
+        "Los navegadores solo consumen la API REST bajo /api/v1",
+        "La sincronización cloud se ejecuta del lado servidor",
+        "Los archivos Excel de padrón se auditan en el backend antes de importar"
+      ]
+    }
+  ]
+}

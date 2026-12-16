@@ -1,0 +1,188 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Flujo de entrega del operador (/operador)",
+    "locale": "es",
+    "output": "docs/diagrams/flujo-entrega-operador.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/cazadorccs/sgbt.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "fc635197cb27ff00932b025f479f384ae0be4d11"
+    }
+  },
+  "lanes": [
+    { "id": "operador", "label": "Operador / PWA" },
+    { "id": "api", "label": "API Operador" },
+    { "id": "datos", "label": "Jornada y padrón" },
+    { "id": "local", "label": "SQLite local" },
+    { "id": "cloud", "label": "Supabase Cloud" },
+    { "id": "monitor", "label": "Monitor /coseg" }
+  ],
+  "phases": [
+    { "id": "fase_1", "label": "Identificación", "fromCol": 0, "toCol": 1 },
+    { "id": "fase_2", "label": "Elegibilidad", "fromCol": 2, "toCol": 3 },
+    { "id": "fase_3", "label": "Registro y sincronización", "fromCol": 4, "toCol": 5, "variant": "emphasis" }
+  ],
+  "mainPath": ["operador", "buscar", "jornada", "entitlements", "aprobar", "validar", "tx", "sqlite", "supabase", "resumen"],
+  "nodes": [
+    {
+      "id": "operador",
+      "lane": "operador",
+      "col": 0,
+      "type": "frontend",
+      "label": "Operador",
+      "sublabel": "cédula o huella",
+      "sources": [
+        { "path": "backend/routes/operador.routes.js", "line": 11, "end_line": 18 },
+        { "path": "public/operador.html", "line": 1285, "end_line": 1309 }
+      ]
+    },
+    {
+      "id": "aprobar",
+      "lane": "operador",
+      "col": 3,
+      "type": "frontend",
+      "label": "Aprobar entrega",
+      "sublabel": "POST /operador/deliver",
+      "sources": [
+        { "path": "public/operador.html", "line": 1302, "end_line": 1309 }
+      ]
+    },
+    {
+      "id": "buscar",
+      "lane": "api",
+      "col": 1,
+      "type": "backend",
+      "label": "Buscar trabajador",
+      "sublabel": "operadorSearchWorker",
+      "sources": [
+        { "path": "backend/controllers/operador.controller.js", "line": 209, "end_line": 304 }
+      ]
+    },
+    {
+      "id": "validar",
+      "lane": "api",
+      "col": 4,
+      "type": "backend",
+      "label": "Resolver pendientes",
+      "sublabel": "jornada activa + combos",
+      "sources": [
+        { "path": "backend/controllers/operador.controller.js", "line": 109, "end_line": 146 },
+        { "path": "backend/controllers/operador.controller.js", "line": 331, "end_line": 368 }
+      ]
+    },
+    {
+      "id": "tx",
+      "lane": "api",
+      "col": 5,
+      "type": "backend",
+      "label": "Transacción de entrega",
+      "sublabel": "INSERT delivery + claimed",
+      "sources": [
+        { "path": "backend/controllers/operador.controller.js", "line": 371, "end_line": 433 }
+      ]
+    },
+    {
+      "id": "jornada",
+      "lane": "datos",
+      "col": 2,
+      "type": "database",
+      "label": "Jornada activa + padrón",
+      "sublabel": "combos, sede y roster",
+      "sources": [
+        { "path": "backend/controllers/operador.controller.js", "line": 31, "end_line": 108 },
+        { "path": "backend/services/roster.service.js", "line": 30, "end_line": 48 }
+      ]
+    },
+    {
+      "id": "entitlements",
+      "lane": "datos",
+      "col": 3,
+      "type": "database",
+      "label": "Entitlements pendientes",
+      "sublabel": "un derecho por combo",
+      "sources": [
+        { "path": "backend/controllers/operador.controller.js", "line": 109, "end_line": 146 }
+      ]
+    },
+    {
+      "id": "sqlite",
+      "lane": "local",
+      "col": 5,
+      "type": "database",
+      "label": "SQLite local",
+      "sublabel": "deliveries + status claimed",
+      "sources": [
+        { "path": "backend/controllers/operador.controller.js", "line": 377, "end_line": 432 },
+        { "path": "backend/db.js", "line": 24, "end_line": 28 }
+      ]
+    },
+    {
+      "id": "supabase",
+      "lane": "cloud",
+      "col": 5,
+      "type": "cloud",
+      "label": "Supabase Cloud",
+      "sublabel": "persistDeliveries con await",
+      "sources": [
+        { "path": "backend/controllers/operador.controller.js", "line": 451, "end_line": 476 },
+        { "path": "backend/services/cloud_sync.service.js", "line": 181, "end_line": 185 }
+      ]
+    },
+    {
+      "id": "resumen",
+      "lane": "monitor",
+      "col": 5,
+      "type": "backend",
+      "label": "today-summary",
+      "sublabel": "hidrata y recalcula /coseg",
+      "sources": [
+        { "path": "backend/controllers/manual_dispatch.controller.js", "line": 608, "end_line": 690 },
+        { "path": "backend/controllers/manual_dispatch.controller.js", "line": 789, "end_line": 818 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "e_consultar", "from": "operador", "to": "buscar", "label": "consultar cédula", "variant": "emphasis" },
+    { "id": "e_scope", "from": "buscar", "to": "jornada", "label": "scope activo", "variant": "default" },
+    { "id": "e_derechos", "from": "jornada", "to": "entitlements", "label": "derechos emitidos", "variant": "default" },
+    { "id": "e_listos", "from": "entitlements", "to": "aprobar", "label": "pendientes listos", "variant": "emphasis" },
+    { "id": "e_post", "from": "aprobar", "to": "validar", "label": "POST /deliver", "variant": "security" },
+    { "id": "e_check", "from": "validar", "to": "tx", "label": "sin duplicados", "variant": "default" },
+    { "id": "e_commit", "from": "tx", "to": "sqlite", "label": "transacción atómica", "variant": "emphasis" },
+    { "id": "e_respaldo", "from": "sqlite", "to": "supabase", "label": "respaldo y estado compartido", "variant": "dashed" },
+    { "id": "e_poll", "from": "supabase", "to": "resumen", "label": "poll /today-summary", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Camino principal",
+      "items": [
+        "La búsqueda opera sobre el padrón y la jornada activa",
+        "La aprobación resuelve todos los combos pendientes del trabajador",
+        "El operador recibe confirmación tras persistir la entrega"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Guardas de integridad",
+      "items": [
+        "Solo se entregan entitlements en estado pending de la jornada activa",
+        "Cada combo se deduplica por combo_id antes de registrar deliveries",
+        "Si no hay pendientes, la API responde 400 sin escribir entregas"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Contingencia y refresco",
+      "items": [
+        "Sin red, el PWA encola la entrega y usa /operador/sync-batch al reconectar",
+        "/coseg consulta entregas remotas e hidrata entitlements y deliveries faltantes",
+        "La asignación se marca claimed en SQLite local y en Supabase"
+      ]
+    }
+  ]
+}
