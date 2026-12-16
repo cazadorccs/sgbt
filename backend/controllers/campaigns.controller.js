@@ -16,7 +16,12 @@ async function syncCampaignsToCloud() {
   try {
     const camps = db.prepare('SELECT * FROM delivery_campaigns ORDER BY created_at ASC').all();
     const campCombos = db.prepare('SELECT * FROM campaign_combos').all();
-    const payload = JSON.stringify({ campaigns: camps, campaign_combos: campCombos });
+    const rosterMeta = db.prepare(`
+      SELECT campaign_id, id, version, source, source_file, total_beneficiaries, loaded_at
+      FROM campaign_rosters
+      WHERE status = 'active'
+    `).all();
+    const payload = JSON.stringify({ campaigns: camps, campaign_combos: campCombos, roster_meta: rosterMeta });
 
     await supabase.from('combos').upsert({
       id: SYNC_CAMPAIGNS_STORE_UUID,
@@ -58,6 +63,13 @@ async function syncCampaignsFromCloud() {
       if (activeCamps.length > 1) {
         const keepId = activeCamps[0].id;
         db.prepare("UPDATE delivery_campaigns SET status = 'suspendida' WHERE status = 'en_curso' AND id != ?").run(keepId);
+      }
+
+      // Hidratar padrón aprobado activo desde el almacén de rosters en Supabase (soporte multinodo/serverless)
+      try {
+        await rosterService.hydrateRostersFromCloud(db, { meta: parsed.roster_meta });
+      } catch (rosterHydErr) {
+        console.warn('[SUPABASE CLOUD HYDRATE] Padrón no hidratado:', rosterHydErr.message);
       }
 
       console.log(`[SUPABASE CLOUD HYDRATE] ${parsed.campaigns.length} jornadas hidratadas desde la nube.`);

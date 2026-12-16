@@ -693,6 +693,9 @@ const getTodayStatsAndRecent = async (req, res) => {
     const totalWorkers = db.prepare("SELECT COUNT(*) as c FROM workers WHERE status = 'active' AND document_id NOT IN ('V-99995001', 'V-18456123', 'V-11123987', 'V-00000000', '00000000', '')").get().c;
 
     // Beneficiarios en Nómina según el padrón cargado de la jornada activa (directorio único + snapshot versionado)
+    if (campId && !rosterService.getActiveRoster(db, campId)) {
+      try { await rosterService.hydrateRostersFromCloud(db); } catch (e) {}
+    }
     const activeRoster = rosterService.getActiveRoster(db, campId);
     const rosterLoaded = Boolean(activeRoster);
     const activeRosterCount = rosterService.getActiveRosterCount(db, campId);
@@ -928,12 +931,15 @@ const getJornadasSummary = async (req, res) => {
 };
 
 // 5C. Consultar el padrón (versión activa) de una jornada
-const getCampaignRoster = (req, res) => {
+const getCampaignRoster = async (req, res) => {
   const { id } = req.params;
   try {
     const campaign = db.prepare('SELECT id, name, target_group, start_date, end_date FROM delivery_campaigns WHERE id = ?').get(id);
     if (!campaign) return res.status(404).json({ error: 'Jornada no encontrada.' });
 
+    if (!rosterService.getActiveRoster(db, id)) {
+      try { await rosterService.hydrateRostersFromCloud(db); } catch (e) {}
+    }
     const roster = rosterService.getActiveRoster(db, id);
     const members = roster ? rosterService.getActiveRosterMembers(db, id) : [];
 
@@ -955,7 +961,7 @@ const getCampaignRoster = (req, res) => {
 };
 
 // 5D. Crear nueva versión de padrón a partir del directorio maestro (carga previa de la jornada)
-const snapshotCampaignRoster = (req, res) => {
+const snapshotCampaignRoster = async (req, res) => {
   const { id } = req.params;
   const { worker_ids, loaded_by, source_file, notes } = req.body || {};
   try {
@@ -988,6 +994,14 @@ const snapshotCampaignRoster = (req, res) => {
       loadedBy,
       notes: notes || null
     });
+
+    try {
+      await rosterService.syncRostersToCloud(db);
+      const { syncCampaignsToCloud } = require('./campaigns.controller');
+      await syncCampaignsToCloud();
+    } catch (syncErr) {
+      console.warn('[ROSTER SNAPSHOT CLOUD SYNC WARN]', syncErr.message);
+    }
 
     res.status(201).json({
       success: true,

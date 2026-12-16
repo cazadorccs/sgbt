@@ -657,7 +657,10 @@ const importRootFileEndpoint = (req, res) => {
     if (targetCampaignId) {
       const originalJson = res.json.bind(res);
       res.json = function (body) {
-        if (body && body.success) {
+        if (!body || !body.success) {
+          return originalJson(body);
+        }
+        (async () => {
           try {
             const campaign = db.prepare('SELECT * FROM delivery_campaigns WHERE id = ?').get(targetCampaignId);
             if (campaign) {
@@ -684,12 +687,28 @@ const importRootFileEndpoint = (req, res) => {
               });
               reconcileCampaignEntitlements(targetCampaignId);
               body.roster = { campaign_id: campaign.id, total_beneficiaries: members.length };
+
+              // Persistir padrón activo en Supabase para que cualquier instancia/navegador muestre el conteo correcto
+              try {
+                const cloudRosterOk = await rosterService.syncRostersToCloud(db);
+                const { syncCampaignsToCloud } = require('./campaigns.controller');
+                await syncCampaignsToCloud();
+                body.roster.cloud_synced = Boolean(cloudRosterOk);
+              } catch (syncErr) {
+                console.warn('[IMPORT ROOT FILE ROSTER SYNC WARN]', syncErr.message);
+                body.roster.cloud_synced = false;
+                body.roster.cloud_sync_warning = syncErr.message;
+              }
             }
           } catch (e) {
             console.warn('[IMPORT ROOT FILE ROSTER WARN]', e.message);
           }
-        }
-        return originalJson(body);
+          return originalJson(body);
+        })().catch(asyncErr => {
+          console.warn('[IMPORT ROOT FILE ROSTER ASYNC WARN]', asyncErr.message);
+          try { return originalJson(body); } catch (e) {}
+        });
+        return res;
       };
     }
 
