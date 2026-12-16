@@ -26,6 +26,62 @@ function normalizeCedula(input) {
   };
 }
 
+// Helpers de alcance de jornada activa (multi-combo, independiente de combos.is_active)
+function getActiveCampaign() {
+  return db.prepare(`
+    SELECT c.id, c.name, c.combo_id, c.start_date, c.end_date, c.distribution_point_id, c.target_group,
+           dp.name as point_name
+    FROM delivery_campaigns c
+    LEFT JOIN distribution_points dp ON dp.id = c.distribution_point_id
+    WHERE c.status = 'en_curso'
+    ORDER BY c.created_at DESC, c.id DESC
+    LIMIT 1
+  `).get();
+}
+
+function getCampaignComboIds(campaignId) {
+  if (!campaignId) return [];
+  const rows = db.prepare(`
+    SELECT cc.combo_id
+    FROM campaign_combos cc
+    JOIN combos cb ON cb.id = cc.combo_id
+    WHERE cc.campaign_id = ? AND cb.name NOT LIKE '__SYSTEM_%'
+    UNION
+    SELECT c.combo_id
+    FROM delivery_campaigns c
+    JOIN combos cb ON cb.id = c.combo_id
+    WHERE c.id = ? AND c.combo_id IS NOT NULL AND cb.name NOT LIKE '__SYSTEM_%'
+  `).all(campaignId, campaignId);
+  return [...new Set(rows.map(r => r.combo_id).filter(Boolean))];
+}
+
+function getCampaignComboPointMap(campaignId) {
+  const pointMap = new Map();
+  if (!campaignId) return pointMap;
+  const rows = db.prepare('SELECT combo_id, distribution_point_id FROM campaign_combos WHERE campaign_id = ?').all(campaignId);
+  for (const row of rows) {
+    if (row.combo_id && row.distribution_point_id) {
+      pointMap.set(row.combo_id, row.distribution_point_id);
+    }
+  }
+  return pointMap;
+}
+
+function resolveDistributionPointId(campaign, comboPointMap, comboId, entitlementPointId) {
+  const candidates = [
+    entitlementPointId,
+    comboPointMap && comboId ? comboPointMap.get(comboId) : null,
+    campaign ? campaign.distribution_point_id : null
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const exists = db.prepare('SELECT id FROM distribution_points WHERE id = ?').get(candidate);
+    if (exists) return candidate;
+  }
+  const fallback = db.prepare('SELECT id FROM distribution_points LIMIT 1').get();
+  return fallback ? fallback.id : '550e8400-e29b-41d4-a716-446655440000';
+}
+
 // 1. Búsqueda de trabajador por cédula
 const searchWorkerByCedula = (req, res) => {
   const query = req.params.cedula || req.query.cedula || req.query.q;
@@ -61,52 +117,71 @@ const searchWorkerByCedula = (req, res) => {
       });
     }
 
-    // Asegurar que el trabajador tenga asignaciones para hoy (para todos los combos activos)
+    // Asegurar asignaciones del trabajador para la jornada activa (o para hoy si no hay jornada)
     ensureTodayEntitlementsForWorker(worker.id, today);
 
-    // Obtener los derechos / combos de hoy o de la jornada activa para este trabajador (activos o ya entregados)
-    const activeCamp = db.prepare("SELECT id, start_date, end_date FROM delivery_campaigns WHERE status = 'en_curso' LIMIT 1").get();
+    const activeCamp = getActiveCampaign();
     const campId = activeCamp ? activeCamp.id : null;
-
-    let entSql = `
-      SELECT 
-        MIN(e.id) as entitlement_id, e.shift,
-        e.valid_date,
-        c.id as combo_id, c.name as combo_name, c.category, c.items_detail,
-        c.icon, c.weight_kg, c.mesa_name,
-        MAX(d.id) as delivery_id, MAX(d.delivered_at) as delivered_at, 
-        MAX(d.verification_method) as verification_method, MAX(d.override_reason) as override_reason,
-        MAX(sup.full_name) as supervisor_name,
-        CASE WHEN MAX(d.id) IS NOT NULL THEN 'claimed' ELSE MIN(e.status) END as status
-      FROM daily_entitlements e
-      JOIN combos c ON e.combo_id = c.id
-      LEFT JOIN deliveries d ON (
-        d.entitlement_id = e.id 
-        OR (d.worker_id = e.worker_id AND (
-          (e.campaign_id IS NOT NULL AND d.campaign_id = e.campaign_id)
-          ${campId ? 'OR d.campaign_id = ?' : ''}
-        ))
-      )
-      LEFT JOIN workers sup ON d.delivered_by_user_id = sup.id
-      WHERE e.worker_id = ? 
-        AND (e.valid_date = ? ${campId ? 'OR e.campaign_id = ?' : ''})
-        AND (c.is_active = 1 OR d.id IS NOT NULL)
-    `;
-    const entParams = [];
-    if (campId) entParams.push(campId);
-    entParams.push(worker.id, today);
-    if (campId) entParams.push(campId);
+    let entitlements = [];
 
     if (activeCamp) {
-      entSql += ` AND (e.campaign_id = ? OR e.combo_id IN (
-        SELECT combo_id FROM campaign_combos WHERE campaign_id = ?
-        UNION
-        SELECT combo_id FROM delivery_campaigns WHERE id = ? AND combo_id IS NOT NULL
-      ) OR d.id IS NOT NULL)`;
-      entParams.push(activeCamp.id, activeCamp.id, activeCamp.id);
+      // Los combos de la jornada activa son válidos aunque su flag global is_active esté desactivado
+      const rows = db.prepare(`
+        SELECT
+          e.id as entitlement_id, e.shift, e.valid_date,
+          c.id as combo_id, c.name as combo_name, c.category, c.items_detail,
+          c.icon, c.weight_kg, c.mesa_name,
+          d.id as delivery_id, d.delivered_at,
+          d.verification_method, d.override_reason,
+          sup.full_name as supervisor_name,
+          CASE WHEN d.id IS NOT NULL OR e.status = 'claimed' THEN 'claimed' ELSE 'pending' END as status
+        FROM daily_entitlements e
+        JOIN combos c ON e.combo_id = c.id
+        LEFT JOIN deliveries d ON d.entitlement_id = e.id
+        LEFT JOIN workers sup ON d.delivered_by_user_id = sup.id
+        WHERE e.worker_id = ?
+          AND e.campaign_id = ?
+          AND c.name NOT LIKE '__SYSTEM_%'
+        ORDER BY c.created_at ASC, c.id ASC, date(e.valid_date) ASC
+      `).all(worker.id, campId);
+
+      // Un registro por combo: si alguna fila figura reclamada, prevalece sobre pendientes duplicados
+      const byCombo = new Map();
+      for (const row of rows) {
+        const prev = byCombo.get(row.combo_id);
+        if (!prev || (prev.status !== 'claimed' && row.status === 'claimed')) {
+          byCombo.set(row.combo_id, row);
+        }
+      }
+      entitlements = Array.from(byCombo.values());
+    } else {
+      const rows = db.prepare(`
+        SELECT
+          e.id as entitlement_id, e.shift, e.valid_date,
+          c.id as combo_id, c.name as combo_name, c.category, c.items_detail,
+          c.icon, c.weight_kg, c.mesa_name,
+          d.id as delivery_id, d.delivered_at,
+          d.verification_method, d.override_reason,
+          sup.full_name as supervisor_name,
+          CASE WHEN d.id IS NOT NULL OR e.status = 'claimed' THEN 'claimed' ELSE 'pending' END as status
+        FROM daily_entitlements e
+        JOIN combos c ON e.combo_id = c.id
+        LEFT JOIN deliveries d ON d.entitlement_id = e.id
+        LEFT JOIN workers sup ON d.delivered_by_user_id = sup.id
+        WHERE e.worker_id = ? AND e.valid_date = ?
+          AND c.name NOT LIKE '__SYSTEM_%'
+          AND (c.is_active = 1 OR d.id IS NOT NULL)
+        ORDER BY c.created_at ASC, c.id ASC
+      `).all(worker.id, today);
+      const byCombo = new Map();
+      for (const row of rows) {
+        const prev = byCombo.get(row.combo_id);
+        if (!prev || (prev.status !== 'claimed' && row.status === 'claimed')) {
+          byCombo.set(row.combo_id, row);
+        }
+      }
+      entitlements = Array.from(byCombo.values());
     }
-    entSql += ` GROUP BY c.id ORDER BY c.created_at ASC, c.id ASC LIMIT 4`;
-    const entitlements = db.prepare(entSql).all(...entParams);
 
     const totalCombos = entitlements.length;
     const claimedCombos = entitlements.filter(e => e.status === 'claimed').length;
@@ -152,48 +227,86 @@ const deliverManualCombos = async (req, res) => {
       return res.status(404).json({ error: 'Trabajador no encontrado' });
     }
 
-    // Buscar derechos pendientes para hoy (máximo 1 de cada tipo de combo)
-    let pendingList = [];
-    if (Array.isArray(entitlement_ids) && entitlement_ids.length > 0) {
-      // Filtrar los IDs especificados
-      const placeholders = entitlement_ids.map(() => '?').join(',');
-      pendingList = db.prepare(`
-        SELECT MIN(e.id) as id, e.combo_id, 'pending' as status, c.name as combo_name
+    const activeCampaign = getActiveCampaign();
+    const campaignId = activeCampaign ? activeCampaign.id : null;
+    const campaignComboIds = campaignId ? getCampaignComboIds(campaignId) : [];
+    const campaignComboPointMap = getCampaignComboPointMap(campaignId);
+
+    // Buscar derechos pendientes del trabajador dentro de la jornada activa (o de hoy si no hay jornada)
+    let pendingCandidates = [];
+    const requestedEntitlementIds = Array.isArray(entitlement_ids)
+      ? entitlement_ids.filter(Boolean)
+      : [];
+
+    if (requestedEntitlementIds.length > 0) {
+      const placeholders = requestedEntitlementIds.map(() => '?').join(',');
+      const params = [...requestedEntitlementIds, worker_id];
+      let scopeSql = '';
+      if (campaignId) {
+        scopeSql = ' AND e.campaign_id = ?';
+        params.push(campaignId);
+      } else {
+        scopeSql = ' AND e.valid_date = ?';
+        params.push(today);
+      }
+      pendingCandidates = db.prepare(`
+        SELECT e.id, e.combo_id, e.valid_date, e.campaign_id, e.distribution_point_id, c.name as combo_name
         FROM daily_entitlements e
         JOIN combos c ON e.combo_id = c.id
-        WHERE e.id IN (${placeholders}) AND e.worker_id = ? AND e.valid_date = ? AND c.is_active = 1
-        GROUP BY e.combo_id
+        WHERE e.id IN (${placeholders}) AND e.worker_id = ?
+          AND e.status = 'pending'
+          AND c.name NOT LIKE '__SYSTEM_%'
+          AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.entitlement_id = e.id)
+          ${scopeSql}
         ORDER BY c.created_at ASC, c.id ASC
-        LIMIT 4
-      `).all(...entitlement_ids, worker_id, today);
+      `).all(...params);
     } else {
-      // Tomar todos los tipos de combos pendientes (máximo 4 combos únicos)
-      const limit = quantity ? Math.min(parseInt(quantity, 10), 4) : 4;
-      pendingList = db.prepare(`
-        SELECT MIN(e.id) as id, e.combo_id, 'pending' as status, c.name as combo_name
-        FROM daily_entitlements e
-        JOIN combos c ON e.combo_id = c.id
-        WHERE e.worker_id = ? AND e.valid_date = ? AND e.status = 'pending' AND c.is_active = 1
-        GROUP BY e.combo_id
-        ORDER BY c.created_at ASC, c.id ASC
-        LIMIT ?
-      `).all(worker_id, today, limit);
+      const rawLimit = parseInt(quantity, 10);
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 50) : 50;
+      if (campaignId) {
+        pendingCandidates = db.prepare(`
+          SELECT e.id, e.combo_id, e.valid_date, e.campaign_id, e.distribution_point_id, c.name as combo_name
+          FROM daily_entitlements e
+          JOIN combos c ON e.combo_id = c.id
+          WHERE e.worker_id = ? AND e.campaign_id = ?
+            AND e.status = 'pending'
+            AND c.name NOT LIKE '__SYSTEM_%'
+            AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.entitlement_id = e.id)
+          ORDER BY c.created_at ASC, c.id ASC
+          LIMIT ?
+        `).all(worker_id, campaignId, limit);
+      } else {
+        pendingCandidates = db.prepare(`
+          SELECT e.id, e.combo_id, e.valid_date, e.campaign_id, e.distribution_point_id, c.name as combo_name
+          FROM daily_entitlements e
+          JOIN combos c ON e.combo_id = c.id
+          WHERE e.worker_id = ? AND e.valid_date = ?
+            AND e.status = 'pending'
+            AND c.is_active = 1
+            AND c.name NOT LIKE '__SYSTEM_%'
+            AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.entitlement_id = e.id)
+          ORDER BY c.created_at ASC, c.id ASC
+          LIMIT ?
+        `).all(worker_id, today, limit);
+      }
     }
 
-    const strictlyPending = pendingList.filter(item => item.status === 'pending');
+    // Máximo un derecho pendiente por tipo de combo
+    const seenCombos = new Set();
+    const strictlyPending = [];
+    for (const item of pendingCandidates) {
+      if (seenCombos.has(item.combo_id)) continue;
+      seenCombos.add(item.combo_id);
+      strictlyPending.push(item);
+    }
 
     if (strictlyPending.length === 0) {
       return res.status(400).json({
-        error: 'No hay combos pendientes para entregar hoy a este trabajador. Ya fueron despachados.'
+        error: 'No hay combos pendientes para entregar a este trabajador en la jornada activa. Ya fueron despachados o no tiene asignación.'
       });
     }
 
-    // Punto de distribución por defecto
-    const distPoint = db.prepare("SELECT id FROM distribution_points LIMIT 1").get();
-    const distPointId = distPoint ? distPoint.id : '550e8400-e29b-41d4-a716-446655440000';
-
-    const activeCampaign = db.prepare("SELECT id FROM delivery_campaigns WHERE status = 'en_curso' LIMIT 1").get();
-    const campaignId = activeCampaign ? activeCampaign.id : null;
+    const operatorId = (req.user && req.user.id) || supervisor_id || null;
 
     const deliveredItems = [];
     const insertDelivery = db.prepare(`
@@ -203,35 +316,52 @@ const deliverManualCombos = async (req, res) => {
         override_reason, is_offline_sync, delivered_at, campaign_id
       ) VALUES (?, ?, ?, ?, ?, 'manual_rrhh', ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, ?)
     `);
+    const markCampaignComboClaimed = db.prepare(`
+      UPDATE daily_entitlements
+      SET status = 'claimed'
+      WHERE worker_id = ? AND combo_id = ? AND (id = ? OR campaign_id = ?)
+    `);
+    const markSingleClaimed = db.prepare("UPDATE daily_entitlements SET status = 'claimed' WHERE id = ?");
 
     const tx = db.transaction(() => {
       for (const ent of strictlyPending) {
         const deliveryId = crypto.randomUUID();
         const nonce = crypto.randomBytes(8).toString('hex');
+        const finalCampaignId = campaignId || ent.campaign_id || null;
+        const finalPointId = resolveDistributionPointId(
+          activeCampaign,
+          campaignComboPointMap,
+          ent.combo_id,
+          ent.distribution_point_id
+        );
+
         insertDelivery.run(
           deliveryId,
           ent.id,
           worker.id,
-          distPointId,
-          supervisor_id || null,
+          finalPointId,
+          operatorId,
           'MANUAL_RRHH_DISPATCH_' + Date.now(),
           nonce,
-          supervisor_id || null,
+          supervisor_id || operatorId || null,
           note || 'Despacho manual RRHH - Primera Jornada',
-          campaignId
+          finalCampaignId
         );
-        // Marcar todas las filas de este combo para este funcionario como claimed
-        db.prepare(`
-          UPDATE daily_entitlements 
-          SET status = 'claimed' 
-          WHERE worker_id = ? AND valid_date = ? AND combo_id = ?
-        `).run(worker.id, today, ent.combo_id);
+
+        if (campaignId) {
+          markCampaignComboClaimed.run(worker.id, ent.combo_id, ent.id, campaignId);
+        } else {
+          markSingleClaimed.run(ent.id);
+        }
 
         deliveredItems.push({
           delivery_id: deliveryId,
           entitlement_id: ent.id,
           combo_id: ent.combo_id,
-          combo_name: ent.combo_name
+          combo_name: ent.combo_name,
+          valid_date: ent.valid_date,
+          distribution_point_id: finalPointId,
+          campaign_id: finalCampaignId
         });
       }
     });
@@ -252,9 +382,17 @@ const deliverManualCombos = async (req, res) => {
       });
     } catch (e) {}
 
-    // Consultar resumen actualizado
-    const allEnts = db.prepare("SELECT status FROM daily_entitlements WHERE worker_id = ? AND valid_date = ?").all(worker.id, today);
-    const remainingPending = allEnts.filter(e => e.status === 'pending').length;
+    // Consultar resumen actualizado dentro del alcance de la jornada
+    let remainingPending = 0;
+    if (campaignId) {
+      remainingPending = db.prepare(
+        "SELECT COUNT(DISTINCT combo_id) as c FROM daily_entitlements WHERE worker_id = ? AND campaign_id = ? AND status = 'pending'"
+      ).get(worker.id, campaignId)?.c || 0;
+    } else {
+      remainingPending = db.prepare(
+        "SELECT COUNT(*) as c FROM daily_entitlements WHERE worker_id = ? AND valid_date = ? AND status = 'pending'"
+      ).get(worker.id, today)?.c || 0;
+    }
 
     // Respaldo garantizado en Supabase Cloud con AWAIT (Vercel Serverless)
     try {
@@ -264,7 +402,11 @@ const deliverManualCombos = async (req, res) => {
         entitlement_id: item.entitlement_id,
         worker_id: worker.id,
         combo_id: item.combo_id,
-        campaign_id: campaignId,
+        valid_date: item.valid_date,
+        distribution_point_id: item.distribution_point_id,
+        campaign_id: item.campaign_id || campaignId,
+        delivered_by_user_id: operatorId,
+        override_reason: note || 'Despacho manual RRHH',
         verification_method: 'manual_rrhh',
         delivered_at: new Date().toISOString()
       })));
@@ -899,96 +1041,115 @@ const resetDeliveriesAction = async (req, res) => {
 // Helper interno para asegurar que el trabajador tenga asignaciones para hoy
 function ensureTodayEntitlementsForWorker(workerId, today) {
   try {
-    // 1. Obtener combos vinculados a la jornada activa (o catálogo completo si no hay jornada activa)
-    let activeCombos = [];
-    const activeCamp = db.prepare("SELECT id, combo_id, start_date, end_date FROM delivery_campaigns WHERE status = 'en_curso' LIMIT 1").get();
+    const activeCamp = getActiveCampaign();
+    let targetCombos = [];
+    let campaignId = null;
+    let validityDate = today;
+
     if (activeCamp) {
-      // Si el trabajador ya retiró combos en esta jornada activa, no volver a generarle asignaciones pendientes
-      const alreadyClaimedInCamp = db.prepare(`
-        SELECT COUNT(*) as c FROM daily_entitlements 
-        WHERE worker_id = ? AND campaign_id = ? AND status = 'claimed'
-      `).get(workerId, activeCamp.id)?.c || 0;
+      campaignId = activeCamp.id;
 
-      const alreadyDeliveredInCamp = db.prepare(`
-        SELECT COUNT(*) as c FROM deliveries 
-        WHERE worker_id = ? AND (campaign_id = ? OR (date(delivered_at, '-4 hours') >= date(?) AND date(delivered_at, '-4 hours') <= date(?)))
-      `).get(workerId, activeCamp.id, activeCamp.start_date || today, activeCamp.end_date || today)?.c || 0;
+      // Si el trabajador ya tiene asignaciones en esta jornada (pendientes o reclamadas), no duplicar
+      const existingCampaignEnt = db.prepare(
+        'SELECT COUNT(*) as c FROM daily_entitlements WHERE worker_id = ? AND campaign_id = ?'
+      ).get(workerId, campaignId)?.c || 0;
+      if (existingCampaignEnt > 0) return;
 
-      if (alreadyClaimedInCamp > 0 || alreadyDeliveredInCamp > 0) {
-        return;
+      const comboIds = getCampaignComboIds(campaignId);
+      if (comboIds.length > 0) {
+        const placeholders = comboIds.map(() => '?').join(',');
+        targetCombos = db.prepare(`
+          SELECT cb.id, cb.name
+          FROM combos cb
+          WHERE cb.id IN (${placeholders}) AND cb.name NOT LIKE '__SYSTEM_%'
+          ORDER BY cb.created_at ASC, cb.id ASC
+        `).all(...comboIds);
+      } else if (activeCamp.combo_id) {
+        const directCb = db.prepare(
+          "SELECT id, name FROM combos WHERE id = ? AND name NOT LIKE '__SYSTEM_%'"
+        ).get(activeCamp.combo_id);
+        if (directCb) targetCombos = [directCb];
       }
 
-      activeCombos = db.prepare(`
-        SELECT cb.id, cb.name, cb.category, cb.icon, cb.weight_kg, cb.mesa_name
-        FROM campaign_combos cc
-        JOIN combos cb ON cc.combo_id = cb.id
-        WHERE cc.campaign_id = ? AND cb.is_active = 1 AND cb.name NOT LIKE '__SYSTEM_%'
-        ORDER BY cb.created_at ASC, cb.id ASC
-      `).all(activeCamp.id);
+      // Si la jornada no tiene combos válidos, nunca caer al catálogo general
+      if (targetCombos.length === 0) return;
 
-      if ((!activeCombos || activeCombos.length === 0) && activeCamp.combo_id) {
-        const directCb = db.prepare("SELECT id, name, category, icon, weight_kg, mesa_name FROM combos WHERE id = ? AND is_active = 1 AND name NOT LIKE '__SYSTEM_%'").get(activeCamp.combo_id);
-        if (directCb) activeCombos = [directCb];
-      }
+      if (activeCamp.start_date && today < activeCamp.start_date) validityDate = activeCamp.start_date;
+      else if (activeCamp.end_date && today > activeCamp.end_date) validityDate = activeCamp.end_date;
+    } else {
+      targetCombos = db.prepare(`
+        SELECT id, name FROM combos
+        WHERE is_active = 1 AND name NOT LIKE '__SYSTEM_%'
+        ORDER BY created_at ASC, id ASC
+      `).all();
+      if (targetCombos.length === 0) return;
     }
 
-    if (!activeCombos || activeCombos.length === 0) {
-      activeCombos = db.prepare("SELECT id, name, category, icon, weight_kg, mesa_name FROM combos WHERE is_active = 1 AND name NOT LIKE '__SYSTEM_%'").all();
-    }
-    if (!activeCombos || activeCombos.length === 0) return;
-
-    const campId = activeCamp ? activeCamp.id : null;
-
-    // Purgar duplicados históricos si existieran para este trabajador y fecha
-    try {
-      db.prepare(`
-        DELETE FROM daily_entitlements 
-        WHERE id NOT IN (
-          SELECT MIN(id) 
-          FROM daily_entitlements 
-          WHERE worker_id = ? AND valid_date = ? 
-          GROUP BY combo_id
-        )
-        AND worker_id = ? AND valid_date = ?
-      `).run(workerId, today, workerId, today);
-    } catch (e) {}
-
-    // 2. Consultar cuáles combos ya están asignados hoy a este trabajador
-    const existingEnts = db.prepare(
-      "SELECT combo_id FROM daily_entitlements WHERE worker_id = ? AND valid_date = ?"
-    ).all(workerId, today);
-    const existingComboIds = new Set(existingEnts.map(e => e.combo_id));
-
+    const comboPointMap = getCampaignComboPointMap(campaignId);
     const ins = db.prepare(`
-      INSERT OR IGNORE INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status, campaign_id)
-      VALUES (?, ?, ?, ?, 'jornada_continua', 'pending', ?)
+      INSERT OR IGNORE INTO daily_entitlements (id, worker_id, combo_id, valid_date, shift, status, campaign_id, distribution_point_id)
+      VALUES (?, ?, ?, ?, 'jornada_continua', 'pending', ?, ?)
+    `);
+    const findExisting = db.prepare(`
+      SELECT id, campaign_id FROM daily_entitlements
+      WHERE worker_id = ? AND combo_id = ? AND valid_date = ?
+    `);
+    const adoptExisting = db.prepare(`
+      UPDATE daily_entitlements
+      SET campaign_id = ?, distribution_point_id = COALESCE(distribution_point_id, ?)
+      WHERE id = ? AND campaign_id IS NULL
     `);
 
     const newEnts = [];
-    for (const combo of activeCombos) {
-      if (!existingComboIds.has(combo.id)) {
-        const entId = crypto.randomUUID();
-        const r = ins.run(entId, workerId, combo.id, today, campId);
-        if (r.changes > 0) {
-          newEnts.push({
-            id: entId,
-            worker_id: workerId,
-            combo_id: combo.id,
-            valid_date: today,
-            shift: 'jornada_continua',
-            status: 'pending',
-            campaign_id: campId
-          });
+    for (const combo of targetCombos) {
+      const pointId = resolveDistributionPointId(activeCamp, comboPointMap, combo.id, null);
+      const entId = crypto.randomUUID();
+      const r = ins.run(entId, workerId, combo.id, validityDate, campaignId, pointId);
+      if (r.changes > 0) {
+        newEnts.push({
+          id: entId,
+          worker_id: workerId,
+          combo_id: combo.id,
+          valid_date: validityDate,
+          shift: 'jornada_continua',
+          status: 'pending',
+          campaign_id: campaignId
+        });
+      } else if (campaignId) {
+        // Ya existía un derecho genérico del mismo día/combo: vincularlo a la jornada activa
+        const existing = findExisting.get(workerId, combo.id, validityDate);
+        if (existing && existing.id) {
+          const adopted = adoptExisting.run(campaignId, pointId, existing.id);
+          if (adopted.changes > 0) {
+            newEnts.push({
+              id: existing.id,
+              worker_id: workerId,
+              combo_id: combo.id,
+              valid_date: validityDate,
+              shift: 'jornada_continua',
+              status: 'pending',
+              campaign_id: campaignId
+            });
+          }
         }
       }
     }
 
-    // 3. Sincronizar de forma asíncrona en Supabase si está disponible
+    // Sincronizar de forma asíncrona en Supabase si está disponible
     if (newEnts.length > 0) {
       try {
         const { supabase, isSupabaseConfigured } = require('../supabase');
         if (isSupabaseConfigured() && supabase) {
-          supabase.from('daily_entitlements').upsert(newEnts, { onConflict: 'worker_id,valid_date,shift,combo_id' }).catch(() => {});
+          const payload = newEnts.map(e => ({
+            id: e.id,
+            worker_id: e.worker_id,
+            combo_id: e.combo_id,
+            valid_date: e.valid_date,
+            shift: e.shift,
+            status: e.status,
+            ...(e.campaign_id ? { campaign_id: e.campaign_id } : {})
+          }));
+          supabase.from('daily_entitlements').upsert(payload, { onConflict: 'worker_id,valid_date,shift,combo_id' }).catch(() => {});
         }
       } catch (e) {}
     }

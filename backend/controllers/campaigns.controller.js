@@ -573,12 +573,33 @@ const updateCampaign = async (req, res) => {
       return res.status(400).json({ error: 'No se puede modificar una jornada finalizada y conciliada.' });
     }
 
+    // Validación de la lista explícita de combos (una jornada siempre debe conservar al menos uno)
+    if (Array.isArray(combo_ids)) {
+      const requestedComboIds = combo_ids.filter(Boolean);
+      if (requestedComboIds.length === 0) {
+        return res.status(400).json({ error: 'Debe mantener al menos un combo asignado a la jornada.' });
+      }
+      const existingCount = requestedComboIds.filter(cId => db.prepare('SELECT id FROM combos WHERE id = ?').get(cId)).length;
+      if (existingCount === 0) {
+        return res.status(400).json({ error: 'Ninguno de los combos seleccionados existe en el catálogo.' });
+      }
+    }
+
     // Identificar combos finales si fueron provistos
     let finalComboIds = null;
     if (Array.isArray(combo_ids) && combo_ids.length > 0) {
       finalComboIds = combo_ids;
     } else if (combo_id) {
       finalComboIds = [combo_id];
+    }
+
+    if (finalComboIds !== null) {
+      const validRequested = [...new Set(finalComboIds)].filter(cId =>
+        cId && db.prepare('SELECT id FROM combos WHERE id = ?').get(cId)
+      );
+      if (validRequested.length === 0) {
+        return res.status(400).json({ error: 'Debe mantener al menos un combo válido asignado a la jornada.' });
+      }
     }
 
     const tx = db.transaction(() => {
@@ -600,11 +621,11 @@ const updateCampaign = async (req, res) => {
       let primaryComboId = camp.combo_id;
       let validCombos = [];
       if (finalComboIds !== null) {
-        for (const cId of finalComboIds) {
+        for (const cId of new Set(finalComboIds)) {
           const found = db.prepare('SELECT id FROM combos WHERE id = ?').get(cId);
           if (found) validCombos.push(found.id);
         }
-        primaryComboId = validCombos.length > 0 ? validCombos[0] : null;
+        primaryComboId = validCombos[0];
       }
 
       const targetStartDate = start_date || camp.start_date;
@@ -720,13 +741,35 @@ const updateCampaign = async (req, res) => {
           generatePending(combosForEntitlements);
         }
       } else {
-        // Ya existen entregas: solo agregar pendientes para combos NUEVOS (sin tocar los entregados)
-        const existingComboIds = new Set(
-          db.prepare('SELECT DISTINCT combo_id FROM daily_entitlements WHERE campaign_id = ?').all(id).map(r => r.combo_id)
-        );
-        const newCombos = combosForEntitlements.filter(cId => !existingComboIds.has(cId));
-        if (newCombos.length > 0) {
-          generatePending(newCombos);
+        // Ya existen entregas: conservar historial y sincronizar solo pendientes de los combos vigentes
+        if (finalComboIds !== null) {
+          const keepIds = combosForEntitlements.filter(Boolean);
+          if (keepIds.length > 0) {
+            const placeholders = keepIds.map(() => '?').join(',');
+            // Eliminar pendientes de combos retirados que no tengan entregas asociadas
+            db.prepare(`
+              DELETE FROM daily_entitlements
+              WHERE campaign_id = ? AND status = 'pending' AND combo_id NOT IN (${placeholders})
+                AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.entitlement_id = daily_entitlements.id)
+            `).run(id, ...keepIds);
+            // Cualquier pendiente remanente de un combo retirado queda no vigente
+            db.prepare(`
+              UPDATE daily_entitlements
+              SET status = 'expired'
+              WHERE campaign_id = ? AND status = 'pending' AND combo_id NOT IN (${placeholders})
+            `).run(id, ...keepIds);
+          }
+
+          // Generar pendientes para todos los combos vigentes: los ya reclamados conservan su estado
+          generatePending(combosForEntitlements);
+        } else {
+          const existingComboIds = new Set(
+            db.prepare('SELECT DISTINCT combo_id FROM daily_entitlements WHERE campaign_id = ?').all(id).map(r => r.combo_id)
+          );
+          const newCombos = combosForEntitlements.filter(cId => !existingComboIds.has(cId));
+          if (newCombos.length > 0) {
+            generatePending(newCombos);
+          }
         }
 
         if (start_date && start_date !== camp.start_date) {

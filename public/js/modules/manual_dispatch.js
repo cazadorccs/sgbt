@@ -10,6 +10,14 @@ window.ManualDispatch = (function() {
   let summaryInFlight = null;
   let departmentsInFlight = null;
   let cachedJornadasList = [];
+  let manageCombosState = {
+    campaign: null,
+    combos: [],
+    existingIds: new Set(),
+    deliveredMap: new Map(),
+    selected: new Set(),
+    busy: false
+  };
 
   // Inicialización del módulo
   async function init() {
@@ -129,10 +137,17 @@ window.ManualDispatch = (function() {
       btnAuditRootFile.addEventListener('click', openRootFileAuditModal);
     }
 
-    // Delegación de eventos para los botones de cargar padrón dentro del listado de jornadas
+    // Delegación de eventos para los botones de cargar padrón y gestionar combos en el listado de jornadas
     const jornadasList = document.getElementById('jornadasSummaryList');
     if (jornadasList) {
       jornadasList.addEventListener('click', async (e) => {
+        const btnManageCombos = e.target.closest('.btn-manage-campaign-combos');
+        if (btnManageCombos) {
+          const id = btnManageCombos.getAttribute('data-id');
+          if (id) openManageCampaignCombosModal(id);
+          return;
+        }
+
         const btn = e.target.closest('.btn-load-roster-excel');
         if (!btn) return;
         const id = btn.getAttribute('data-id');
@@ -287,6 +302,16 @@ window.ManualDispatch = (function() {
     return ['admin', 'director', 'supervisor'].includes(role);
   };
 
+  // Determina si el usuario actual puede agregar/quitar combos de una jornada (RBAC backend: admin/director)
+  const canManageCampaignCombos = () => {
+    let user = (window.STATE && window.STATE.currentUser) || null;
+    if (!user) {
+      try { user = JSON.parse(sessionStorage.getItem('sgbt_user') || 'null'); } catch (e) { user = null; }
+    }
+    const role = user && (user.role || user.rol);
+    return ['admin', 'director'].includes(role);
+  };
+
   // Cargar resumen de TODAS las jornadas institucionales
   async function loadJornadasSummary() {
     if (window.API && !window.API.hasToken()) return;
@@ -331,6 +356,259 @@ window.ManualDispatch = (function() {
       }
     } finally {
       if (btn) { btn.disabled = false; delete btn.dataset.busy; }
+    }
+  }
+
+  // ---- Gestión directa del checklist de combos por jornada desde el Cronograma ----
+
+  function ensureCampaignCombosModal() {
+    let modal = document.getElementById('manageCampaignCombosModal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'manageCampaignCombosModal';
+    modal.className = 'modal-backdrop';
+    modal.style.cssText = 'position: fixed; inset: 0; background: rgba(15,23,42,0.6); display: none; align-items: center; justify-content: center; z-index: 2100; padding: 1rem;';
+    modal.innerHTML = `
+      <div role="dialog" aria-modal="true" aria-labelledby="manageCampaignCombosTitle" style="background:#ffffff; border-radius:14px; max-width:680px; width:100%; max-height:88vh; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 20px 60px rgba(0,0,0,0.28);">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.75rem; padding:1rem 1.15rem; border-bottom:1px solid #e2e8f0;">
+          <div>
+            <h4 id="manageCampaignCombosTitle" style="margin:0; font-size:1rem; font-weight:800; color:#0f172a;">⚙️ Gestionar combos de la jornada</h4>
+            <div id="manageCampaignCombosSubtitle" style="margin-top:0.2rem; font-size:0.75rem; color:#64748b;"></div>
+          </div>
+          <button type="button" id="btnCloseManageCampaignCombos" class="modal-close-btn" aria-label="Cerrar modal" style="border:none; background:transparent; font-size:1.3rem; cursor:pointer; color:#64748b;">✕</button>
+        </div>
+        <div style="padding:0.9rem 1.15rem; overflow:auto; flex:1;">
+          <div style="font-size:0.74rem; color:#475569; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.5rem 0.65rem; margin-bottom:0.7rem;">
+            Marque o desmarque los combos que se entregarán en esta jornada. Al agregar un combo se generarán asignaciones pendientes para el padrón aprobado; las entregas ya registradas se conservan.
+          </div>
+          <div id="manageCampaignCombosAlert" class="alert-box alert-warning" style="display:none; font-size:0.75rem; margin-bottom:0.65rem;"></div>
+          <div id="manageCampaignCombosList" style="display:flex; flex-direction:column; gap:0.4rem;">
+            <div style="font-size:0.78rem; color:#94a3b8; text-align:center; padding:1rem;">⏳ Cargando combos…</div>
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; padding:0.85rem 1.15rem; border-top:1px solid #e2e8f0; background:#f8fafc;">
+          <div id="manageCampaignCombosCount" style="font-size:0.72rem; color:#64748b; font-weight:700;">0 combos seleccionados</div>
+          <div style="display:flex; gap:0.5rem;">
+            <button type="button" id="btnCancelManageCampaignCombos" class="btn btn-outline" style="font-size:0.78rem;">Cancelar</button>
+            <button type="button" id="btnSaveManageCampaignCombos" class="btn btn-primary" style="font-size:0.78rem; font-weight:700;">💾 Guardar cambios</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    const closeModal = () => closeManageCampaignCombosModal();
+    modal.querySelector('#btnCloseManageCampaignCombos').addEventListener('click', closeModal);
+    modal.querySelector('#btnCancelManageCampaignCombos').addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+    modal.querySelector('#btnSaveManageCampaignCombos').addEventListener('click', saveManageCampaignCombos);
+    modal.querySelector('#manageCampaignCombosList').addEventListener('change', (e) => {
+      const cb = e.target && e.target.closest ? e.target.closest('.manage-campaign-combo-checkbox') : null;
+      if (!cb) return;
+      if (cb.checked) manageCombosState.selected.add(cb.value);
+      else manageCombosState.selected.delete(cb.value);
+      updateManageCampaignCombosUi();
+    });
+    modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+    return modal;
+  }
+
+  function closeManageCampaignCombosModal() {
+    const modal = document.getElementById('manageCampaignCombosModal');
+    if (modal) modal.style.display = 'none';
+    manageCombosState.busy = false;
+    manageCombosState.loading = false;
+  }
+
+  function updateManageCampaignCombosUi() {
+    const modal = document.getElementById('manageCampaignCombosModal');
+    if (!modal) return;
+    const countEl = modal.querySelector('#manageCampaignCombosCount');
+    const alertEl = modal.querySelector('#manageCampaignCombosAlert');
+    const saveBtn = modal.querySelector('#btnSaveManageCampaignCombos');
+    if (!alertEl || !saveBtn) return;
+
+    const selectedCount = manageCombosState.selected.size;
+    if (countEl) countEl.textContent = `${selectedCount} combo${selectedCount === 1 ? '' : 's'} seleccionado${selectedCount === 1 ? '' : 's'}`;
+
+    const removedWithDeliveries = Array.from(manageCombosState.existingIds).filter(id => {
+      if (manageCombosState.selected.has(id)) return false;
+      return (manageCombosState.deliveredMap.get(id) || 0) > 0;
+    });
+
+    let alertMsg = '';
+    if (!manageCombosState.loading) {
+      if (selectedCount === 0) {
+        alertMsg = 'Debe mantener al menos un combo asignado a la jornada.';
+      } else if (removedWithDeliveries.length > 0) {
+        const detail = removedWithDeliveries.map(id => {
+          const combo = manageCombosState.combos.find(c => c.id === id);
+          const delivered = manageCombosState.deliveredMap.get(id) || 0;
+          return `${combo ? combo.name : id} (${delivered} entregado${delivered === 1 ? '' : 's'})`;
+        }).join(', ');
+        alertMsg = `⚠️ Se quitará(n): ${detail}. Las entregas registradas se conservan para auditoría; solo se retirarán las asignaciones pendientes.`;
+      }
+    }
+
+    alertEl.style.display = alertMsg ? 'block' : 'none';
+    alertEl.textContent = alertMsg;
+    saveBtn.disabled = Boolean(manageCombosState.busy || manageCombosState.loading) || selectedCount === 0;
+    saveBtn.textContent = manageCombosState.busy ? '⏳ Guardando...' : '💾 Guardar cambios';
+  }
+
+  async function openManageCampaignCombosModal(campaignId) {
+    const modal = ensureCampaignCombosModal();
+    const subtitleEl = modal.querySelector('#manageCampaignCombosSubtitle');
+    const alertEl = modal.querySelector('#manageCampaignCombosAlert');
+    const listEl = modal.querySelector('#manageCampaignCombosList');
+
+    manageCombosState = {
+      campaign: null,
+      combos: [],
+      existingIds: new Set(),
+      deliveredMap: new Map(),
+      selected: new Set(),
+      busy: false,
+      loading: true
+    };
+    modal.style.display = 'flex';
+    if (alertEl) { alertEl.style.display = 'none'; alertEl.textContent = ''; }
+    if (subtitleEl) subtitleEl.textContent = 'Cargando jornada…';
+    if (listEl) listEl.innerHTML = '<div style="font-size:0.78rem; color:#94a3b8; text-align:center; padding:1rem;">⏳ Cargando combos de la jornada…</div>';
+    updateManageCampaignCombosUi();
+
+    try {
+      const [campaignsRes, combosRes] = await Promise.all([
+        API.get('/api/v1/admin/campaigns', { timeout: 20000, silent: true }),
+        API.get('/api/v1/admin/combos', { timeout: 20000, silent: true })
+      ]);
+      const campaigns = Array.isArray(campaignsRes) ? campaignsRes : ((campaignsRes && campaignsRes.campaigns) || []);
+      const campaign = campaigns.find(c => c.id === campaignId);
+      if (!campaign) throw new Error('No se encontró la jornada seleccionada.');
+      if (campaign.status === 'finalizada') throw new Error('Una jornada finalizada no puede modificarse.');
+
+      const catalogRaw = Array.isArray(combosRes) ? combosRes : ((combosRes && combosRes.combos) || []);
+      const catalog = catalogRaw.filter(c => c && c.id && !String(c.name || '').startsWith('__SYSTEM_'));
+      const currentCombos = Array.isArray(campaign.combos) ? campaign.combos : [];
+
+      manageCombosState.campaign = campaign;
+      manageCombosState.existingIds = new Set(currentCombos.map(c => c.id));
+      manageCombosState.deliveredMap = new Map(currentCombos.map(c => [c.id, Number(c.delivered_qty) || 0]));
+      manageCombosState.selected = new Set(manageCombosState.existingIds);
+
+      const comboMap = new Map(catalog.map(c => [c.id, c]));
+      for (const current of currentCombos) {
+        if (!comboMap.has(current.id)) {
+          catalog.push(current);
+          comboMap.set(current.id, current);
+        }
+      }
+
+      const sortedCombos = catalog.slice().sort((a, b) => {
+        const aSel = manageCombosState.existingIds.has(a.id) ? 1 : 0;
+        const bSel = manageCombosState.existingIds.has(b.id) ? 1 : 0;
+        if (aSel !== bSel) return bSel - aSel;
+        const aActive = (a.is_active === 0 || a.is_active === false) ? 0 : 1;
+        const bActive = (b.is_active === 0 || b.is_active === false) ? 0 : 1;
+        if (aActive !== bActive) return bActive - aActive;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+      });
+      manageCombosState.combos = sortedCombos;
+
+      if (subtitleEl) {
+        subtitleEl.textContent = `${campaign.name || 'Jornada'} · ${campaign.start_date || '—'} → ${campaign.end_date || '—'}`;
+      }
+      if (listEl) {
+        listEl.innerHTML = sortedCombos.map(cb => {
+          const rawId = String(cb.id);
+          const isExisting = manageCombosState.existingIds.has(rawId);
+          const checked = isExisting ? 'checked' : '';
+          const delivered = manageCombosState.deliveredMap.get(rawId) || 0;
+          const isInactive = cb.is_active === 0 || cb.is_active === false;
+          const badges = [
+            isExisting ? '<span style="font-size:0.62rem; font-weight:700; color:#0369a1; background:#e0f2fe; border:1px solid #bae6fd; border-radius:999px; padding:0.12rem 0.4rem;">Asignado</span>' : '',
+            delivered > 0 ? `<span style="font-size:0.62rem; font-weight:700; color:#166534; background:#dcfce7; border:1px solid #bbf7d0; border-radius:999px; padding:0.12rem 0.4rem;">${delivered} entregado${delivered === 1 ? '' : 's'}</span>` : '',
+            isInactive ? '<span style="font-size:0.62rem; font-weight:700; color:#b45309; background:#fffbeb; border:1px solid #fde68a; border-radius:999px; padding:0.12rem 0.4rem;">Inactivo en catálogo</span>' : ''
+          ].filter(Boolean).join('');
+          const weight = (cb.weight_kg !== undefined && cb.weight_kg !== null && cb.weight_kg !== '') ? ` · ${escapeJornada(cb.weight_kg)} kg` : '';
+          return `
+            <label class="manage-campaign-combo-row" data-combo-id="${escapeJornada(rawId)}" style="display:flex; align-items:center; justify-content:space-between; gap:0.6rem; padding:0.55rem 0.65rem; border:1px solid ${isExisting ? '#bae6fd' : '#e2e8f0'}; border-radius:8px; cursor:pointer; background:${isExisting ? '#f0f9ff' : '#ffffff'};">
+              <span style="display:flex; align-items:center; gap:0.55rem; min-width:0; flex:1;">
+                <input type="checkbox" class="manage-campaign-combo-checkbox" value="${escapeJornada(rawId)}" ${checked} style="width:17px; height:17px; accent-color:#0284c7; cursor:pointer; flex-shrink:0;" />
+                <span style="font-size:1.25rem; flex-shrink:0;">${escapeJornada(cb.icon || '🍱')}</span>
+                <span style="min-width:0;">
+                  <span style="display:block; font-weight:700; color:#0f172a; font-size:0.82rem; word-break:break-word;">${escapeJornada(cb.name || 'Combo')}</span>
+                  <span style="display:block; font-size:0.68rem; color:#64748b; margin-top:0.1rem;">${escapeJornada(cb.category || 'general')}${weight}</span>
+                </span>
+              </span>
+              ${badges ? `<span style="display:flex; flex-direction:column; align-items:flex-end; gap:0.2rem; flex-shrink:0;">${badges}</span>` : ''}
+            </label>`;
+        }).join('');
+      }
+      manageCombosState.loading = false;
+      updateManageCampaignCombosUi();
+      const closeBtn = modal.querySelector('#btnCloseManageCampaignCombos');
+      if (closeBtn) closeBtn.focus();
+    } catch (err) {
+      manageCombosState.loading = false;
+      if (subtitleEl) subtitleEl.textContent = 'Jornada';
+      if (listEl) {
+        listEl.innerHTML = `<div style="color:#b91c1c; font-size:0.8rem; text-align:center; padding:1rem;">❌ ${escapeJornada((err && err.message) || 'No se pudieron cargar los combos.')}</div>`;
+      }
+      updateManageCampaignCombosUi();
+    }
+  }
+
+  async function saveManageCampaignCombos() {
+    const campaign = manageCombosState.campaign;
+    if (!campaign || manageCombosState.busy) return;
+    const selectedIds = Array.from(manageCombosState.selected);
+    if (selectedIds.length === 0) {
+      updateManageCampaignCombosUi();
+      return;
+    }
+
+    const removedWithDeliveries = Array.from(manageCombosState.existingIds).filter(id => {
+      return !manageCombosState.selected.has(id) && (manageCombosState.deliveredMap.get(id) || 0) > 0;
+    });
+    if (removedWithDeliveries.length > 0) {
+      const detail = removedWithDeliveries.map(id => {
+        const combo = manageCombosState.combos.find(c => c.id === id);
+        const delivered = manageCombosState.deliveredMap.get(id) || 0;
+        return `${combo ? combo.name : id} (${delivered} entregado(s))`;
+      }).join('\n• ');
+      const confirmed = window.confirm(`⚠️ Se quitará(n) de la jornada:\n• ${detail}\n\nLas entregas ya registradas se conservarán para auditoría. Solo se retirarán las asignaciones pendientes.\n\n¿Desea continuar?`);
+      if (!confirmed) return;
+    }
+
+    const modal = document.getElementById('manageCampaignCombosModal');
+    const alertEl = modal ? modal.querySelector('#manageCampaignCombosAlert') : null;
+    manageCombosState.busy = true;
+    manageCombosState.loading = false;
+    updateManageCampaignCombosUi();
+
+    try {
+      const res = await API.put(`/api/v1/admin/campaigns/${encodeURIComponent(campaign.id)}`, { combo_ids: selectedIds }, { timeout: 35000 });
+      const msg = (res && res.message) || 'Combos de la jornada actualizados con éxito.';
+      if (window.Toast && typeof window.Toast.success === 'function') {
+        window.Toast.success(msg);
+      } else if (typeof window.showToast === 'function') {
+        window.showToast(msg, 'success');
+      }
+      manageCombosState.busy = false;
+      closeManageCampaignCombosModal();
+      await Promise.allSettled([loadJornadasSummary(), loadTodaySummary()]);
+      if (typeof window.loadCampaigns === 'function') {
+        try { await window.loadCampaigns(); } catch (e) {}
+      }
+    } catch (err) {
+      manageCombosState.busy = false;
+      updateManageCampaignCombosUi();
+      const msg = (err && err.message) || 'No se pudieron actualizar los combos de la jornada.';
+      if (alertEl) {
+        alertEl.style.display = 'block';
+        alertEl.textContent = '❌ ' + msg;
+      }
     }
   }
 
@@ -562,6 +840,10 @@ window.ManualDispatch = (function() {
         ? `<button class="btn btn-outline btn-load-roster-excel" data-id="${escapeJornada(j.id)}" data-name="${escapeJornada(j.name)}" style="font-size:0.72rem; font-weight:700; border-color:#f59e0b; color:#b45309; background:#fffbeb; padding:0.22rem 0.6rem; border-radius:6px;" title="Auditar bd-dic.xlsx y asignar el padrón aprobado a esta jornada">📂 Cargar padrón (Excel)</button>`
         : '';
 
+      const combosActionHtml = (canManageCampaignCombos() && j.status !== 'finalizada')
+        ? `<button type="button" class="btn btn-outline btn-manage-campaign-combos" data-id="${escapeJornada(j.id)}" data-name="${escapeJornada(j.name)}" style="font-size:0.72rem; font-weight:700; border-color:#0284c7; color:#0369a1; background:#f0f9ff; padding:0.22rem 0.6rem; border-radius:6px;" title="Agregar o quitar combos asignados a esta jornada">⚙️ Gestionar combos</button>`
+        : '';
+
       return `
         <div style="border:1px solid ${active ? '#4ade80' : '#e2e8f0'}; background:${active ? '#f0fdf4' : '#ffffff'}; border-radius:12px; padding:0.9rem 1rem; box-shadow:0 2px 8px rgba(0,0,0,0.04);">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:0.9rem;">
@@ -585,7 +867,7 @@ window.ManualDispatch = (function() {
               ${miniKpi('Pendientes', j.total_combos_remaining, '#dc2626', 'Remanente por retirar en mesa.')}
             </div>
           </div>
-          ${rosterActionHtml ? `<div style="margin-top:0.6rem; display:flex; justify-content:flex-end;">${rosterActionHtml}</div>` : ''}
+          ${(combosActionHtml || rosterActionHtml) ? `<div style="margin-top:0.6rem; display:flex; justify-content:flex-end; gap:0.4rem; flex-wrap:wrap;">${combosActionHtml}${rosterActionHtml}</div>` : ''}
         </div>`;
     }).join('');
   }
@@ -959,6 +1241,38 @@ window.ManualDispatch = (function() {
     const secCombos = document.getElementById('manualWorkerCombosSection');
     const secAction = document.getElementById('manualWorkerActionSection');
     const searchInput = document.getElementById('inputManualCedula');
+
+    if (!entitlements || entitlements.length === 0) {
+      if (statusBox) {
+        statusBox.className = 'alert-box alert-warning';
+        statusBox.innerHTML = `
+          <div style="display: flex; align-items: center; gap: 0.85rem; padding: 0.25rem 0;">
+            <span style="font-size: 1.8rem;">⚠️</span>
+            <div>
+              <strong style="color: #b45309; font-size: 0.95rem; display: block;">SIN COMBOS DISPONIBLES PARA ESTA JORNADA</strong>
+              <p style="font-size: 0.82rem; color: #92400e; margin: 0.25rem 0 0 0; font-weight: 500;">
+                La jornada activa no tiene combos vinculados o el trabajador no tiene asignaciones pendientes.
+              </p>
+            </div>
+          </div>
+        `;
+      }
+      if (secIdentity) secIdentity.style.display = 'flex';
+      if (secCombos) secCombos.style.display = 'none';
+      if (secAction) secAction.style.display = 'flex';
+      if (btnDeliver) {
+        btnDeliver.disabled = true;
+        btnDeliver.innerHTML = '<span>Sin combos disponibles</span>';
+        btnDeliver.style.opacity = '0.6';
+      }
+      const emptyCombosContainer = document.getElementById('manualWorkerCombosList');
+      if (emptyCombosContainer) emptyCombosContainer.innerHTML = '';
+      if (card) {
+        card.style.display = 'block';
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      return;
+    }
 
     if (summary.is_fully_delivered) {
       // Ya retiró todos sus combos
