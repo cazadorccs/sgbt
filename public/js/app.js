@@ -169,10 +169,10 @@ window.navigateTo = navigateTo;
 
 /**
  * Comparte el enlace oficial de la APK Android por WhatsApp o Web Share API
- * Enlace Oficial: https://sgbt-bice.vercel.app/download/sgbt-v3.7.apk
+ * Enlace Oficial: https://sgbt.mippci.gob.ve/download/sgbt-v3.7.apk
  */
 window.shareApkViaWhatsApp = function() {
-  const apkUrl = 'https://sgbt-bice.vercel.app/download/sgbt-v3.7.apk';
+  const apkUrl = `${window.location.origin}/download/sgbt-v3.7.apk`;
   const text = `📲 *Sistema SGBT - MIPPCI: APK Oficial Android (v3.7)*\n\nDescarga e instala el aplicativo oficial para terminales de almacén y entrega de beneficios institucionales:\n🔗 ${apkUrl}\n\n_Sistema de Gestión de Beneficios para los Trabajadores_`;
 
   const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;

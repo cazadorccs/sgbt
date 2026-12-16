@@ -50,7 +50,7 @@ El acceso a las rutas y operaciones del sistema está estrictamente segregado se
 
 1. **CORS Restrictivo con Lista Blanca (CWE-942):**
    - Se eliminó el comodín `origin: true`. La API solo responde a peticiones originadas en:
-     - `https://sgbt-bice.vercel.app`
+     - `https://sgbt.mippci.gob.ve`
      - Subdominios institucionales autorizados `*.vercel.app` y `*.mippci.gob.ve`.
      - `http://localhost:3000` exclusivamente en entornos de desarrollo y pruebas.
 2. **Prevención de DoS por Payloads Masivos:**

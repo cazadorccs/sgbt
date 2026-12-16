@@ -137,7 +137,9 @@ test('CORS acepta solo los orígenes configurados exactos', () => {
   };
   const origins = getAllowedOrigins(env);
   assert.strictEqual(isAllowedOrigin('https://admin.example.gov', origins, env), true);
+  assert.strictEqual(isAllowedOrigin('https://sgbt.mippci.gob.ve', origins, env), true);
   assert.strictEqual(isAllowedOrigin('https://evil-admin.example.gov', origins, env), false);
+  assert.strictEqual(isAllowedOrigin('https://sgbt-bice.vercel.app', origins, env), false);
   assert.strictEqual(isAllowedOrigin('https://attacker.vercel.app', origins, env), false);
 });
 

@@ -1,6 +1,6 @@
 {
   "packageId": "app.vercel.sgbt_bice.twa",
-  "host": "sgbt-bice.vercel.app",
+  "host": "sgbt.mippci.gob.ve",
   "name": "Sistema de beneficios MIPPCI",
   "launcherName": "Bienestar",
   "display": "fullscreen",
@@ -13,9 +13,9 @@
   "backgroundColor": "#040D16",
   "enableNotifications": true,
   "startUrl": "/",
-  "iconUrl": "https://sgbt-bice.vercel.app/icons/icon-512.png",
-  "maskableIconUrl": "https://sgbt-bice.vercel.app/icons/icon-512.png",
-  "monochromeIconUrl": "https://sgbt-bice.vercel.app/icons/icon-512_BW.png",
+  "iconUrl": "https://sgbt.mippci.gob.ve/icons/icon-512.png",
+  "maskableIconUrl": "https://sgbt.mippci.gob.ve/icons/icon-512.png",
+  "monochromeIconUrl": "https://sgbt.mippci.gob.ve/icons/icon-512_BW.png",
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "D:\\Documents\\Mippci\\PROPUESTA DE PROYECTOS TI\\Bolsa\\android.keystore",
@@ -27,18 +27,18 @@
     {
       "name": "Mi Código de Retiro",
       "shortName": "Mi QR",
-      "url": "https://sgbt-bice.vercel.app/#view-worker",
-      "chosenIconUrl": "https://sgbt-bice.vercel.app/icons/icon-192.png"
+      "url": "https://sgbt.mippci.gob.ve/#view-worker",
+      "chosenIconUrl": "https://sgbt.mippci.gob.ve/icons/icon-192.png"
     },
     {
       "name": "Mesa de Despacho",
       "shortName": "Despacho",
-      "url": "https://sgbt-bice.vercel.app/#view-distributor",
-      "chosenIconUrl": "https://sgbt-bice.vercel.app/icons/icon-192.png"
+      "url": "https://sgbt.mippci.gob.ve/#view-distributor",
+      "chosenIconUrl": "https://sgbt.mippci.gob.ve/icons/icon-192.png"
     }
   ],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://sgbt-bice.vercel.app/manifest.json",
+  "webManifestUrl": "https://sgbt.mippci.gob.ve/manifest.json",
   "fallbackType": "customtabs",
   "features": {
     "playBilling": {
@@ -54,7 +54,7 @@
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://sgbt-bice.vercel.app/",
+  "fullScopeUrl": "https://sgbt.mippci.gob.ve/",
   "minSdkVersion": 21,
   "orientation": "portrait-primary",
   "fingerprints": [],

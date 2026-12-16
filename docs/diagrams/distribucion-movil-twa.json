@@ -9,7 +9,7 @@
     "viewBox": [1180, 540]
   },
   "components": [
-    { "id": "cloud_host", "type": "cloud", "label": "Plataforma SGBT Web", "sublabel": "sgbt-bice.vercel.app", "pos": [40, 230], "size": [160, 65], "tag": "Producción Vercel" },
+    { "id": "cloud_host", "type": "cloud", "label": "Plataforma SGBT Web", "sublabel": "sgbt.mippci.gob.ve", "pos": [40, 230], "size": [160, 65], "tag": "Producción Institucional" },
     { "id": "assetlinks", "type": "security", "label": "Digital Asset Links", "sublabel": ".well-known/assetlinks.json", "pos": [40, 360], "size": [160, 60], "tag": "Acreditación SHA-256" },
 
     { "id": "beneficiary_actor", "type": "external", "label": "Beneficiarios", "sublabel": "Trabajadores y Jubilados", "pos": [250, 90], "size": [160, 60] },

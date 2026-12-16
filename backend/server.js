@@ -12,7 +12,7 @@ const { errorHandler, rfc7807Middleware } = require('./middleware/error.middlewa
 const { idempotencyMiddleware } = require('./middleware/idempotency.middleware');
 const { securityHardening, cookieParserMiddleware, xssSanitizerMiddleware } = require('./middleware/security.middleware');
 const { authenticate } = require('./middleware/auth.middleware');
-const { getAllowedOrigins, isAllowedOrigin } = require('./services/origin_policy.service');
+const { DEFAULT_PRODUCTION_ORIGIN, getAllowedOrigins, isAllowedOrigin } = require('./services/origin_policy.service');
 const { INSTANCE_ID } = require('./services/instance.service');
 const apiRoutes = require('./routes');
 
@@ -35,11 +35,18 @@ app.use(cookieParserMiddleware);
 app.use(securityHardening);
 
 // Redirección forzada a HTTPS en entornos de producción (Mitigación MitM / SSL Stripping)
+const canonicalHost = (() => {
+  try {
+    return new URL(process.env.APP_URL || DEFAULT_PRODUCTION_ORIGIN).host;
+  } catch {
+    return new URL(DEFAULT_PRODUCTION_ORIGIN).host;
+  }
+})();
 if (process.env.NODE_ENV === 'production') {
   app.use((req, res, next) => {
     const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
     if (!isHttps) {
-      const host = req.headers.host || 'sgbt-bice.vercel.app';
+      const host = req.headers.host || canonicalHost;
       return res.redirect(301, `https://${host}${req.originalUrl}`);
     }
     next();

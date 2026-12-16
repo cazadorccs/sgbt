@@ -3,7 +3,7 @@
 **Documento:** `docs/13_PLAN_DE_MEJORAS_Y_HOJA_DE_RUTA_TECNICA.md`  
 **Fecha de Publicación:** 1 de Noviembre de 2026  
 **Área Responsable:** Dirección de Tecnología y Sistemas / Auditoría de Arquitectura de Software  
-**Producción:** `https://sgbt-bice.vercel.app/` | **Repositorio:** `https://github.com/cazadorccs/sgbt.git`
+**Producción:** `https://sgbt.mippci.gob.ve/` | **Repositorio:** `https://github.com/cazadorccs/sgbt.git`
 
 ---
 

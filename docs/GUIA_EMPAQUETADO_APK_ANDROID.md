@@ -31,7 +31,7 @@ El repositorio cuenta con todos los artefactos requeridos por los estándares de
 | Archivo | Función y Propósito |
 |:---|:---|
 | [`public/manifest.json`](../public/manifest.json) | Manifiesto PWA con nombres, iconos (192px, 512px maskable), colores (`#0099cc`, `#040d16`) y accesos directos. |
-| [`public/.well-known/assetlinks.json`](../public/.well-known/assetlinks.json) | Contrato Digital Asset Links que acredita ante Android que el dominio `sgbt-bice.vercel.app` es propietario de la app `gob.ve.mippci.sgbt`. |
+| [`public/.well-known/assetlinks.json`](../public/.well-known/assetlinks.json) | Contrato Digital Asset Links que acredita ante Android que el dominio `sgbt.mippci.gob.ve` es propietario de la app `gob.ve.mippci.sgbt`. |
 | [`twa-manifest.json`](../twa-manifest.json) | Configuración del empaquetador oficial de Google (Bubblewrap) con soporte de notificaciones, pantalla completa y splash screen. |
 | [`scripts/validate_twa.js`](../scripts/validate_twa.js) | Script de diagnóstico y validación previa de artefactos TWA. |
 | [`scripts/package_android_apk.js`](../scripts/package_android_apk.js) | Pipeline automatizado de validación, generación de scaffold Gradle en `build/android/` y empaquetado APK. |
@@ -69,7 +69,7 @@ npm install -g @bubblewrap/cli
 #### Paso 2: Generar el Proyecto Android y Llave de Firma (Keystore)
 En la raíz del proyecto, ejecute:
 ```bash
-bubblewrap init --manifest="https://sgbt-bice.vercel.app/manifest.json"
+bubblewrap init --manifest="https://sgbt.mippci.gob.ve/manifest.json"
 ```
 Bubblewrap formulará preguntas interactivas predeterminadas:
 - **Package Name:** `gob.ve.mippci.sgbt`
@@ -127,10 +127,10 @@ Este comando generará:
 | **Esquema de Firma Criptográfica** | APK Signature Scheme v2 (Verificado con `apksigner`) |
 | **Firma Digital (Certificate DN)** | `CN=SGBT-MIPPCI` |
 | **Huella Digital SHA-256 Certificado** | `2C:9F:C3:5B:58:A0:B5:74:DA:34:79:44:2A:0D:8F:CF:B3:5A:B9:1E:A8:0D:7C:7C:C3:7A:D3:2C:19:3B:51:D5` |
-| **Digital Asset Links** | 100% verificado contra `https://sgbt-bice.vercel.app/.well-known/assetlinks.json` |
+| **Digital Asset Links** | 100% verificado contra `https://sgbt.mippci.gob.ve/.well-known/assetlinks.json` |
 | **Peso del Archivo** | 1.86 MB (1,865,755 bytes) |
 | **Suma de Comprobación SHA-256 APK** | `5EC9A9E1A818A80698D7A9C01F1D3F4C8E5AF72BFE8C85AF7FE193DCE896F127` |
-| **Rutas de Descarga Oficial** | `https://sgbt-bice.vercel.app/download/sgbt-v3.7.apk`<br>`https://sgbt-bice.vercel.app/download/sgbt.apk` |
+| **Rutas de Descarga Oficial** | `https://sgbt.mippci.gob.ve/download/sgbt-v3.7.apk`<br>`https://sgbt.mippci.gob.ve/download/sgbt.apk` |
 
 Para evitar que los operarios de almacén cierren la aplicación, desvíen el uso de la tableta o alteren la configuración durante la jornada:
 

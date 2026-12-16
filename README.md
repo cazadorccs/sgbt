@@ -74,7 +74,7 @@ La plataforma resuelve el desafío crítico de la **operación en sótanos, alma
     - **Gestión Administrativa:** Panel para directores que permite cambiar contraseñas manualmente o restablecer funcionarios al estatus `precargado` para forzar su enrolamiento inicial.
 
 11. **Blindaje de Ciberseguridad y Directivas de APIs (Trail of Bits & OWASP API Top 10):**
-    - **CORS Restrictivo:** Lista blanca estricta (`https://sgbt-bice.vercel.app`, dominios Vercel institucionales autorizados y localhost en dev).
+    - **CORS Restrictivo:** Lista blanca estricta con origen canónico institucional (`https://sgbt.mippci.gob.ve`), orígenes adicionales explícitos en `APP_ALLOWED_ORIGINS` y localhost solo en dev.
     - **Prevención de DoS:** Límite estándar de 2MB para JSON general, y 50MB exclusivo para importación masiva de nómina y subida de fotografías.
     - **Prevención BOLA/IDOR:** Asociación automática de credenciales al ID de sesión autenticado (`req.user.id`) en el enrolamiento de Passkeys FIDO2 y protección RBAC en logs de auditoría (`/api/v1/system/logs/*`).
     - **Secretos Dinámicos:** Generación criptográfica aleatoria de 256 bits en memoria para contingencias en producción, erradicando claves predeterminadas hardcodeadas.

@@ -43,7 +43,7 @@ Se acuerda implementar un blindaje integral fundamentado en el **Principio de Me
 - **Gestión Administrativa:** Endpoint `POST /api/v1/admin/workers/:id/password` permite a directores autorizados asignar contraseñas manuales o restablecer al funcionario a estatus `precargado` para forzar su auto-registro.
 
 ### 2.3. Endurecimiento de la Capa de Transporte y Gateway
-- **CORS Restrictivo:** Lista blanca estricta (`https://sgbt-bice.vercel.app`, dominios institucionales autorizados y localhost en entornos no productivos). Se bloquea cualquier origen no reconocido.
+- **CORS Restrictivo:** Lista blanca estricta con origen canónico institucional (`https://sgbt.mippci.gob.ve`), orígenes adicionales configurados explícitamente en `APP_ALLOWED_ORIGINS` y localhost en entornos no productivos. Se bloquea cualquier origen no reconocido.
 - **Redirección Forzada a HTTPS:** Redirección automática HTTP 301 en producción con preservación de cabeceras HSTS (`max-age=31536000; includeSubDomains; preload`).
 - **Límites de Carga Granulares:** Límite estándar seguro de 2MB para JSON general, y 50MB restringido exclusivamente a rutas de ingesta masiva (`/payroll/batch-import`) y formalización fotográfica (`/auth/enroll`).
 - **Protección contra BOLA/IDOR:** El endpoint `/auth/passkey/register-verify` valida la identidad del solicitante vinculando la credencial directamente al ID del token autenticado (`req.user.id`).

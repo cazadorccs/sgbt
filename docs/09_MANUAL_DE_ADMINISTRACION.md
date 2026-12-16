@@ -7,7 +7,7 @@
 
 El perfil de **Administrador** está reservado para el personal autorizado de la Dirección General de Gestión Humana y la Dirección General de Tecnologías de la Información y la Comunicación (DGTIC). 
 
-- **URL de Acceso Directo:** `https://sgbt-bice.vercel.app/coseg` (o `http://localhost:3000/coseg`).
+- **URL de Acceso Directo:** `https://sgbt.mippci.gob.ve/coseg` (o `http://localhost:3000/coseg`).
 - **Mecanismo de Ingreso y Segregación Estricta:** 
   1. En la pantalla inicial o en `/coseg`, seleccione la modalidad **Administrar Sistema**.
   2. Ingrese su **Cédula de Identidad** (ej. `13537582`) o su **Correo Electrónico Institucional**.

@@ -12,7 +12,7 @@
 Esta sección describe el procedimiento para que cualquier trabajador activo, jubilado o contratado consulte y retire sus beneficios institucionales.
 
 #### 1.1 Acceso al Sistema
-1. Abra el navegador web en su teléfono móvil o computadora e ingrese al enlace institucional (`https://sgbt-bice.vercel.app/` o enlace local).
+1. Abra el navegador web en su teléfono móvil o computadora e ingrese al enlace institucional (`https://sgbt.mippci.gob.ve/` o enlace local).
 2. Ingrese su número de Cédula de Identidad (ej. `V-18456123`).
 
 #### 1.2 Formalización de Beneficiario (Paso Único Inicial)

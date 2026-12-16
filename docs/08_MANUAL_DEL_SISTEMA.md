@@ -74,7 +74,7 @@ Bolsa/
 | :--- | :--- | :---: | :--- | :--- |
 | `PORT` | Número | No | Puerto de escucha HTTP del servidor local. | `3000` |
 | `NODE_ENV` | Texto | No | Entorno de ejecución (`development`, `test` o `production`). | `production` |
-| `APP_URL` | URL | No | URL pública canónica autorizada para CORS. | `https://sgbt-bice.vercel.app` |
+| `APP_URL` | URL | Recomendado en producción | URL pública canónica autorizada para CORS y redirección HTTPS. En el servidor institucional usar `https://sgbt.mippci.gob.ve`. | `https://sgbt.mippci.gob.ve` |
 | `APP_ALLOWED_ORIGINS` | Lista de URL | No | Orígenes CORS adicionales exactos, separados por coma; no admite comodines. | `https://admin.mippci.gob.ve` |
 | `SUPABASE_URL` | URL | Sí | Dirección del proyecto en Supabase Cloud. | `https://xxxx.supabase.co` |
 | `SUPABASE_ANON_KEY` | JWT | Sí | Clave anónima pública de Supabase. | `eyJhbGci...` |
@@ -90,6 +90,8 @@ Bolsa/
 | `SUPABASE_FINGERPRINT_ENUM_ENABLED` | Booleano | Solo después de migración Supabase | Habilita el enum biométrico después de aplicar `backend/supabase_migrations/2026_12_07_add_campaign_id.sql`. | `false` |
 | `VAPID_PUBLIC_KEY` | Base64URL | No | Clave pública ECDSA P-256 para Web Push (auto-generada si se omite). | `BMQ6_w2vN...` |
 | `VAPID_PRIVATE_KEY` | Base64URL | No | Clave privada ECDSA P-256 para firma de alertas Web Push. | `SGBT_PRIV...` |
+
+> **Producción institucional (`sgbt.mippci.gob.ve`):** configurar `NODE_ENV=production`, `APP_URL=https://sgbt.mippci.gob.ve`, `APP_ALLOWED_ORIGINS=https://sgbt.mippci.gob.ve` y `RP_ID=sgbt.mippci.gob.ve`. El servicio Node debe escuchar en `127.0.0.1:3000` detrás de Nginx, que redirige HTTP hacia HTTPS. No definir `VERCEL` en este servidor. El `git push` no actualiza por sí solo el servidor institucional: tras desplegar, ejecutar `git pull`, `npm ci` y reiniciar el servicio.
 
 ---
 

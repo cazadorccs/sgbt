@@ -4,7 +4,7 @@
 **Roles Operativos de Auditoría:**  
 1. *Ingeniero de Software Principal y Auditor de Seguridad Senior*  
 2. *Arquitecto de Software Senior y Auditor de Calidad SDD (Spec-Driven Development)*  
-**Repositorio Remoto:** `https://github.com/cazadorccs/sgbt.git` | **Producción:** `https://sgbt-bice.vercel.app/`
+**Repositorio Remoto:** `https://github.com/cazadorccs/sgbt.git` | **Producción:** `https://sgbt.mippci.gob.ve/`
 
 ---
 

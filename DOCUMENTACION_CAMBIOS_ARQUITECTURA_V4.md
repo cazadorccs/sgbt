@@ -67,7 +67,7 @@ Tras someter el código a una auditoría rigurosa basada en las directivas de **
   10. *Ofuscación de Errores:* Enmascaramiento de errores SQL y trazas internas en respuestas 500.
 
 ### Hito 5: Endurecimiento de Gateway (CORS, DoS Payload Limit, Retry-After)
-- Se sustituyó `origin: true` por una lista blanca estricta autorizando exclusivamente `https://sgbt-bice.vercel.app`, dominios oficiales del ministerio y localhost en desarrollo.
+- Se sustituyó `origin: true` por una lista blanca estricta con origen canónico institucional `https://sgbt.mippci.gob.ve`, orígenes adicionales explícitos en `APP_ALLOWED_ORIGINS` y localhost en desarrollo.
 - Bloqueo preventivo de ataques de compresión (CVE-2026-111497) y sanitización activa XSS recursiva en todas las entradas.
 
 ### Hito 6: Suite Completa de Pruebas Automatizadas (9 Suites al 100%)

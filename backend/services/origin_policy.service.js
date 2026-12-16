@@ -1,3 +1,5 @@
+const DEFAULT_PRODUCTION_ORIGIN = 'https://sgbt.mippci.gob.ve';
+
 function normalizeOrigin(value) {
   if (!value) return null;
   try {
@@ -12,7 +14,7 @@ function normalizeOrigin(value) {
 
 function getAllowedOrigins(env = process.env) {
   const configuredOrigins = [
-    'https://sgbt-bice.vercel.app',
+    DEFAULT_PRODUCTION_ORIGIN,
     env.APP_URL,
     ...(env.APP_ALLOWED_ORIGINS || '').split(',')
   ];
@@ -29,4 +31,4 @@ function isAllowedOrigin(origin, allowedOrigins, env = process.env) {
   return allowedOrigins instanceof Set && allowedOrigins.has(normalizeOrigin(origin));
 }
 
-module.exports = { normalizeOrigin, getAllowedOrigins, isAllowedOrigin };
+module.exports = { DEFAULT_PRODUCTION_ORIGIN, normalizeOrigin, getAllowedOrigins, isAllowedOrigin };

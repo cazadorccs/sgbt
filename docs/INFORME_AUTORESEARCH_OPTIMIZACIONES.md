@@ -5,7 +5,7 @@
 **Metodología:** *Autoresearch Loop* (Adaptación del protocolo científico de Andrej Karpathy para Antigravity)  
 **Ambiente de Validación:** Dual (Motor Nativo `better-sqlite3` WAL / WebAssembly `sql.js` + Criptografía NIST P-256)  
 **Estado de Pruebas:** 10/10 Suites Pasadas al 100% (0 Regresiones, 47/47 Pruebas Aprobadas)  
-**Despliegue Continuo:** Producción en Vercel (`https://sgbt-bice.vercel.app/`)  
+**Despliegue:** Producción institucional (`https://sgbt.mippci.gob.ve/`)
 
 ---
 

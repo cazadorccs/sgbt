@@ -3,7 +3,7 @@
 **Fecha de Publicación:** 1 de Noviembre de 2026  
 **Área Responsable:** Dirección de Tecnología y Sistemas / Auditoría de Arquitectura de Software & UX  
 **Referencia de Commits:** `2f66d04`, `981e530`  
-**Producción:** `https://sgbt-bice.vercel.app/` | **Repositorio:** `https://github.com/cazadorccs/sgbt.git`
+**Producción:** `https://sgbt.mippci.gob.ve/` | **Repositorio:** `https://github.com/cazadorccs/sgbt.git`
 
 ---
 

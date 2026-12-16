@@ -15,7 +15,7 @@
 | **Duración de Ejecución del Fondo:** | **6 meses** (con modelo de sostenibilidad operativa a 24 meses) |
 | **Ente Originador / Custodio:** | Dirección General de la Oficina de Tecnologías de la Información y la Comunicación (OTIC) · MIPPCI |
 | **Responsable Técnico:** | Msc. Sahib A Franco — Director General de la OTIC |
-| **Entorno de Demostración en Producción:** | [https://sgbt-bice.vercel.app/dossier](https://sgbt-bice.vercel.app/dossier) |
+| **Entorno de Demostración en Producción:** | [https://sgbt.mippci.gob.ve/dossier](https://sgbt.mippci.gob.ve/dossier) |
 
 ---
 
